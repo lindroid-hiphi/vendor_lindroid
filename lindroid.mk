@@ -23,13 +23,6 @@ PRODUCT_PACKAGES += \
     lxc_unfreeze \
     lxc_unshare
 
-# Hacked libc for lxc container
-ifneq ($(filter %x86 %x86_64,$(TARGET_PRODUCT)),)
-PRODUCT_COPY_FILES += $(LOCAL_PATH)/prebuilt/x86_64/libc.so:$(TARGET_COPY_OUT_SYSTEM_EXT)/usr/share/lindroid/libc.so
-else
-PRODUCT_COPY_FILES += $(LOCAL_PATH)/prebuilt/arm64/libc.so:$(TARGET_COPY_OUT_SYSTEM_EXT)/usr/share/lindroid/libc.so
-endif
-
 # Misc lindroid stuff
 PRODUCT_PACKAGES += \
     libhwc2_compat_layer \
@@ -38,7 +31,8 @@ PRODUCT_PACKAGES += \
     perspectived \
     init.lindroid.rc \
     lxc-lindroid \
-    lindroid-default.conf
+    lindroid-default.conf \
+    lindroid-mount-lxc.sh
 
 # IDC to ignore lindroid inputs on android side
 PRODUCT_COPY_FILES += \
@@ -47,5 +41,5 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/disabled.idc:$(TARGET_COPY_OUT_SYSTEM)/usr/idc/Vendor_000a_Product_000c.idc \
     $(LOCAL_PATH)/configs/disabled.idc:$(TARGET_COPY_OUT_SYSTEM)/usr/idc/Vendor_000a_Product_000d.idc
 
-BOARD_SEPOLICY_DIRS += \
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += \
        vendor/lindroid/sepolicy

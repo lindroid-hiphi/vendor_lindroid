@@ -7,6 +7,9 @@
 
 set -eu
 
+LXC_BASE_DIR=/data/lindroid/lxc
+LXC_EXT4_IMG=/data/lindroid/lxc.img
+LXC_EXT4_SIZE=32G
 LXC_HOOK_DIR=/data/lindroid/lxc/hooks
 LXC_TEMPLATE_CONFIG=/system_ext/usr/share/lindroid/lxc/config.d
 
@@ -91,7 +94,7 @@ while [ "x${1:-}" != "x" ]; do
 done
 
 # Check for required binaries
-for bin in tar; do
+for bin in tar truncate mkfs.ext4 mount; do
   if ! command -V "${bin}" >/dev/null 2>&1; then
     echo "ERROR: Missing required tool: ${bin}" 1>&2
     exit 1
@@ -99,7 +102,7 @@ for bin in tar; do
 done
 
 cleanup() {
-  if [ -d "${LOCAL_TEMP}" ]; then
+  if [ -n "${LOCAL_TEMP:-}" ] && [ -d "${LOCAL_TEMP}" ]; then
     rm -Rf "${LOCAL_TEMP}"
   fi
 }
@@ -120,6 +123,44 @@ if [ "${USERNS}" != "no" ]; then
     MODE="user"
   fi
 fi
+
+ensure_ext4_loop() {
+  mkdir -p /data/lindroid "${LXC_BASE_DIR}"
+
+  # Back up initial config created by lxc-create on FBE /data before mounting over it
+  SAVED_CONFIG=""
+  if [ -f "${LXC_PATH}/config" ]; then
+    SAVED_CONFIG="${LOCAL_TEMP}/initial_config"
+    cp "${LXC_PATH}/config" "${SAVED_CONFIG}"
+  fi
+
+  # Create sparse ext4 image if missing
+  if [ ! -f "${LXC_EXT4_IMG}" ]; then
+    echo "Creating sparse ${LXC_EXT4_SIZE} ext4 image at ${LXC_EXT4_IMG}"
+    truncate -s "${LXC_EXT4_SIZE}" "${LXC_EXT4_IMG}"
+    mkfs.ext4 -F "${LXC_EXT4_IMG}"
+  fi
+
+  # Loop-mount ext4 image over /data/lindroid/lxc if not already mounted
+  if ! grep -qs " ${LXC_BASE_DIR} " /proc/mounts; then
+    echo "Mounting ${LXC_EXT4_IMG} onto ${LXC_BASE_DIR}"
+    mount -t ext4 -o loop,rw,noatime "${LXC_EXT4_IMG}" "${LXC_BASE_DIR}"
+  fi
+
+  # Recreate required directories on the ext4 filesystem matching init.lindroid.rc
+  mkdir -p "${LXC_BASE_DIR}/log" "${LXC_BASE_DIR}/run" "${LXC_BASE_DIR}/rootfs" \
+           "${LXC_BASE_DIR}/rootfs_ro" "${LXC_BASE_DIR}/container" "${LXC_HOOK_DIR}" \
+           "${LXC_PATH}" "${LXC_ROOTFS}"
+  chown system:system "${LXC_BASE_DIR}" "${LXC_BASE_DIR}/log" "${LXC_BASE_DIR}/run" \
+                      "${LXC_BASE_DIR}/rootfs" "${LXC_BASE_DIR}/rootfs_ro" "${LXC_BASE_DIR}/container"
+  chmod 0770 "${LXC_BASE_DIR}" "${LXC_BASE_DIR}/log" "${LXC_BASE_DIR}/run" \
+             "${LXC_BASE_DIR}/rootfs" "${LXC_BASE_DIR}/rootfs_ro" "${LXC_BASE_DIR}/container"
+
+  # Restore initial config onto the ext4 filesystem
+  if [ -n "${SAVED_CONFIG}" ] && [ -f "${SAVED_CONFIG}" ]; then
+    cp "${SAVED_CONFIG}" "${LXC_PATH}/config"
+  fi
+}
 
 relevant_file() {
   # Reads the supplied file name from LOCAL_TEMP..
@@ -196,7 +237,6 @@ extract_config() {
     cat "${LXC_PATH}/config-extra"
   fi
 }
-
 add_container_config() {
   # Adds the contents of the supplied metadata config to the container config
   {
@@ -420,9 +460,6 @@ lxc.mount.entry = /dev/input dev/input none rbind,optional,rw,create=dir
 lxc.mount.entry = selinuxfs sys/fs/selinux selinuxfs optional 0 0
 lxc.mount.entry = /dev/binderfs dev/binderfs bind bind,create=dir,optional 0 0
 
-# Hack, bind mount patched libc inside container to avoid errors
-lxc.mount.entry = /system_ext/usr/share/lindroid/libc.so apex/com.android.runtime/lib64/bionic/libc.so none bind,optional,ro,create=file
-
 # Sockets dir
 lxc.mount.entry = /data/lindroid/mnt lindroid bind bind,create=dir,optional 0 0
 
@@ -457,6 +494,7 @@ display_creation_message() {
 
 
 create_build_dir
+ensure_ext4_loop
 unpack_metadata
 unpack_rootfs
 

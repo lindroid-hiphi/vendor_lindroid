@@ -34,7 +34,7 @@ public class AudioSocketServer {
     private final ExecutorService audioExecutor = Executors.newSingleThreadExecutor();
 
     private LocalServerSocket serverSocket;
-    private boolean isRunning = false;
+    private volatile boolean isRunning = false;
 
     private AudioTrack audioTrack;
     private AudioRecord audioRecord;
@@ -42,29 +42,21 @@ public class AudioSocketServer {
     public AudioSocketServer() {
         clientExecutor.execute(() -> {
             try {
-                // Remove existing socket file if it exists
                 File socketFile = new File(Constants.SOCKET_PATH);
-                if (socketFile.exists()) {
-                    if (!socketFile.delete()) {
-                        Log.w(TAG, "failed to delete socket");
-                    }
+                if (socketFile.exists() && !socketFile.delete()) {
+                    Log.w(TAG, "failed to delete socket");
                 }
 
                 try {
-                    // Create a UNIX domain socket file descriptor
-                    FileDescriptor socketFd = Os.socket(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0);
-
-                    // Bind the socket to the file path
+                    // Must be SOCK_SEQPACKET to match module-lindroid.c
+                    FileDescriptor socketFd = Os.socket(OsConstants.AF_UNIX, OsConstants.SOCK_SEQPACKET, 0);
                     Os.bind(socketFd, Constants.createUnixSocketAddressObj(Constants.SOCKET_PATH));
-
-                    // Set the socket to listen for incoming connections
                     Os.listen(socketFd, 50);
 
                     serverSocket = new LocalServerSocket(socketFd);
                     isRunning = true;
                     Log.i(TAG, "Server started at " + Constants.SOCKET_PATH);
 
-                    // Initialize AudioTrack and AudioRecord
                     initializeAudioTrack();
                     initializeAudioRecord();
 
@@ -84,35 +76,35 @@ public class AudioSocketServer {
         });
     }
 
-
     private void sendMicDataToSocket(LocalSocket clientSocket) {
         try (OutputStream outputStream = clientSocket.getOutputStream()) {
-            byte[] buffer = new byte[AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)];
+            // Cap below module-lindroid.c's 10241-byte recv() buffer
+            int maxMicBytes = Math.min(
+                    AudioRecord.getMinBufferSize(48000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT),
+                    10240
+            );
+            byte[] buffer = new byte[maxMicBytes + 1];
 
             while (isRunning) {
-                // Reset buffer before reading
                 Arrays.fill(buffer, (byte) 0);
-
-                // Add the prefix at the start of the buffer
                 buffer[0] = AUDIO_INPUT_PREFIX;
 
-                // Read data from the microphone
                 int bytesRead = audioRecord.read(buffer, 1, buffer.length - 1);
-
                 if (bytesRead > 0) {
-                    // Add 1 to bytesRead to include the prefix in the output
                     outputStream.write(buffer, 0, bytesRead + 1);
                 } else if (bytesRead < 0) {
                     Log.e(TAG, "Error reading microphone data: " + bytesRead);
+                    break;
                 }
             }
         } catch (IOException e) {
             Log.e(TAG, "Error sending microphone data to client", e);
+        } finally {
+            closeQuietly(clientSocket);
         }
     }
 
     private void initializeAudioTrack() {
-        // Assuming audio is PCM 16-bit, 48000Hz, stereo
         int sampleRate = 48000;
         int channelConfig = AudioFormat.CHANNEL_OUT_STEREO;
         int audioFormat = AudioFormat.ENCODING_PCM_16BIT;
@@ -121,9 +113,8 @@ public class AudioSocketServer {
 
         audioTrack = new AudioTrack(
                 new AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_UNKNOWN)
-                        .setUsage(AudioAttributes.USAGE_UNKNOWN)
-                        .setIsContentSpatialized(true)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build(),
                 new AudioFormat.Builder()
                         .setSampleRate(sampleRate)
@@ -138,7 +129,7 @@ public class AudioSocketServer {
         audioTrack.play();
     }
 
-    @SuppressLint("MissingPermission") // we're system
+    @SuppressLint("MissingPermission")
     private void initializeAudioRecord() {
         int sampleRate = 48000;
         int channelConfig = AudioFormat.CHANNEL_IN_MONO;
@@ -158,24 +149,32 @@ public class AudioSocketServer {
 
     private void handleClient(LocalSocket clientSocket) {
         try (InputStream inputStream = clientSocket.getInputStream()) {
-            byte[] buffer = new byte[10240];
-            int bytesRead;
-
-            while (isRunning) {
-                bytesRead = inputStream.read(buffer);
-                if (bytesRead > 0) {
-                    byte prefix = buffer[0];
-
-                    if (prefix != AUDIO_OUTPUT_PREFIX)
-                        throw new IOException("got prefix " + prefix + " but wanted " + AUDIO_OUTPUT_PREFIX);
-
-                    // Write data to AudioTrack (if appropriate)
-                    audioTrack.write(buffer, 1, bytesRead - 1);
-                    Log.i(TAG, "Audio data written to AudioTrack: " + (bytesRead - 1) + " bytes");
-                }
-            }
-        } catch (IOException e) {
+byte[] buffer = new byte[10240];
+int bytesRead;
+while (isRunning) {
+bytesRead = inputStream.read(buffer);
+if (bytesRead < 0) {
+break;
+}
+if (bytesRead > 1) {
+if (buffer[0] != AUDIO_OUTPUT_PREFIX) {
+throw new IOException("got prefix " + buffer[0] + " but wanted " + AUDIO_OUTPUT_PREFIX);
+}
+audioTrack.write(buffer, 1, bytesRead - 1);
+}
+}        } catch (IOException e) {
             Log.e(TAG, "Error handling client", e);
+        } finally {
+            closeQuietly(clientSocket);
+        }
+    }
+
+    private static void closeQuietly(LocalSocket socket) {
+        if (socket != null) {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+            }
         }
     }
 

@@ -2,6 +2,7 @@
 type perspectived, domain;
 typeattribute perspectived coredomain;
 type perspectived_exec, exec_type, file_type, system_file_type;
+type sysfs_lindroid, fs_type, sysfs_type;
 
 init_daemon_domain(perspectived)
 
@@ -17,7 +18,7 @@ allow perspectived self:netlink_kobject_uevent_socket { create setopt bind read 
 allow perspectived self:capability { net_admin chown fsetid fowner sys_admin sys_resource kill };
 
 allow perspectived init:file r_file_perms;
-allow perspectived init:dir w_dir_perms;
+#allow perspectived init:dir w_dir_perms;
 
 allow perspectived shell_exec:file rx_file_perms;
 
@@ -72,3 +73,19 @@ allow perspectived tmpfs:sock_file write;
 allow perspectived unlabeled:file getattr;
 
 allow hwservicemanager perspectived:binder { transfer };
+
+# Allow reading /proc/1 (init) entries for namespace/cgroup inspection
+allow perspectived init:dir search;
+
+# Allow bypassing DAC permissions when setting up container rootfs/cgroups
+# allow perspectived self:capability dac_override;
+
+# Allow reading /sys/kernel/cgroup/delegate
+allow perspectived sysfs_lindroid:file { read open getattr };
+
+# Allow creating container cgroup directories (e.g. lxc.monitor.*)
+allow perspectived cgroup:dir create;
+
+# Allow opening and reading mount namespaces (nsfs)
+allow perspectived unlabeled:file { read open };
+
