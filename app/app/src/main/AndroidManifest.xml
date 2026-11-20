@@ -6,6 +6,7 @@
     tools:ignore="Deprecated">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission
@@ -34,7 +35,8 @@
         <!-- Display Activity -->
         <activity
             android:name=".DisplayActivity"
-            android:taskAffinity="cover.container">
+            android:taskAffinity="cover.container"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
             <!-- This activity does not need to be directly launched -->
         </activity>
 

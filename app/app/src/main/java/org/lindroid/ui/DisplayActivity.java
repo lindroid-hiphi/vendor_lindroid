@@ -20,6 +20,7 @@ import static org.lindroid.ui.NativeLib.nativeGetUiRunning;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -420,6 +421,39 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 mPreviousRefresh = refresh;
             }
         }
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        Log.i(TAG, "Config changed, rebuilding display surface");
+        if (mHandler != null && mSurfaceRunnable != null) {
+            mHandler.removeCallbacks(mSurfaceRunnable);
+            mSurfaceRunnable = null;
+        }
+        if (mSurfaceView != null) {
+            SurfaceHolder oldHolder = mSurfaceView.getHolder();
+            oldHolder.removeCallback(this);
+            Surface oldSurface = oldHolder.getSurface();
+            if (oldSurface != null && oldSurface.isValid()) {
+                nativeSurfaceDestroyed(mDisplayID, oldSurface);
+            }
+        }
+        nativeDisplayDestroyed(mDisplayID);
+        nativeStopInputDevice(mDisplayID);
+        resetSurfaceChangeCache();
+        mSurfaceView = new SurfaceView(this);
+        setContentView(mSurfaceView);
+        WindowInsetsController c = getWindow().getInsetsController();
+        if (c != null) {
+            c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        }
+        mSurfaceView.setOnTouchListener(this);
+        mSurfaceView.setOnHoverListener(this);
+        mSurfaceView.setOnGenericMotionListener(this);
+        mSurfaceView.setPointerIcon(PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL));
+        mSurfaceView.getHolder().addCallback(this);
     }
 
     private void resetSurfaceChangeCache() {

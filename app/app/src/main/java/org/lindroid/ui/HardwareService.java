@@ -8,6 +8,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.hardware.camera2.CameraCharacteristics;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -20,6 +21,8 @@ public class HardwareService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AudioSocketServer audioSocketServer;
     private SensorSocketServer sensorSocketServer;
+    private CameraSocketServer camera0Server;
+    private CameraSocketServer camera1Server;
     private boolean started = false;
 
     public static HardwareService getInstance() {
@@ -64,6 +67,8 @@ public class HardwareService extends Service {
             instance = this;
             audioSocketServer = new AudioSocketServer();
             sensorSocketServer = new SensorSocketServer(this);
+            camera0Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_BACK, Constants.CAMERA0_SOCKET_PATH);
+            camera1Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_FRONT, Constants.CAMERA1_SOCKET_PATH);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
@@ -90,6 +95,14 @@ public class HardwareService extends Service {
         if (sensorSocketServer != null) {
             sensorSocketServer.stopServer();
             sensorSocketServer = null;
+        }
+        if (camera0Server != null) {
+            camera0Server.stopServer();
+            camera0Server = null;
+        }
+        if (camera1Server != null) {
+            camera1Server.stopServer();
+            camera1Server = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist

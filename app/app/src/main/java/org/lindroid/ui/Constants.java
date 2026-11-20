@@ -12,6 +12,8 @@ public class Constants {
     public static final String PERSPECTIVE_SERVICE_NAME = "perspective";
     public static final String SOCKET_PATH = "/data/lindroid/mnt/audio_socket";
     public static final String SENSOR_SOCKET_PATH = "/data/lindroid/mnt/sensor_socket";
+    public static final String CAMERA0_SOCKET_PATH = "/data/lindroid/mnt/camera0_socket";
+    public static final String CAMERA1_SOCKET_PATH = "/data/lindroid/mnt/camera1_socket";
     public static final String NOTIFICATION_CHANNEL_ID = "service";
     public static final int NOTIFICATION_ID = 1;
 
