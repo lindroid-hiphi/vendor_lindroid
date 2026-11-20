@@ -154,7 +154,14 @@ public class CameraSocketServer {
                 cameraManager.openCamera(camId, new CameraDevice.StateCallback() {
                     @Override
                     public void onOpened(@NonNull CameraDevice camera) {
-                        cameraDevice = camera;
+                        synchronized (CameraSocketServer.this) {
+                            if (!cameraActive || clients.isEmpty() || imageReader == null || !imageReader.getSurface().isValid()) {
+                                Log.w(TAG, "Camera opened after client disconnected; closing immediately");
+                                try { camera.close(); } catch (Exception ignored) {}
+                                return;
+                            }
+                            cameraDevice = camera;
+                        }
                         startCaptureSession(camId);
                     }
 
@@ -207,8 +214,9 @@ public class CameraSocketServer {
                     Log.e(TAG, "Camera capture session configuration failed");
                 }
             }, cameraHandler);
-        } catch (CameraAccessException e) {
+        } catch (Exception e) {
             Log.e(TAG, "Error creating capture session", e);
+            closeCameraLocked();
         }
     }
 
