@@ -1,0 +1,4 @@
+*.tar.zst
+*.deb
+*.so
+lindroid-backup/src/lindroid-camera-bridge

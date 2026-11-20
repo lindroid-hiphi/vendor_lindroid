@@ -1,0 +1,12 @@
+[Unit]
+Description=Lindroid Camera %i V4L2 Bridge
+After=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'DEV=$((10 + %i)); exec /usr/local/bin/lindroid-camera-bridge /lindroid/camera%i_socket /dev/video$DEV'
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

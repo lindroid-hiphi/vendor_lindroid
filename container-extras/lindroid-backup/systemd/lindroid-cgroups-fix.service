@@ -1,0 +1,13 @@
+[Unit]
+Description=Fix Android cgroup symlinks and noprefix cpuset for nested LXC/Waydroid
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target waydroid-container.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/fix-cgroups.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target waydroid-container.service
