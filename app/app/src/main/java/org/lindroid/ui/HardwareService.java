@@ -19,6 +19,7 @@ public class HardwareService extends Service {
     private static HardwareService instance = null;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private AudioSocketServer audioSocketServer;
+    private SensorSocketServer sensorSocketServer;
     private boolean started = false;
 
     public static HardwareService getInstance() {
@@ -62,6 +63,7 @@ public class HardwareService extends Service {
             }
             instance = this;
             audioSocketServer = new AudioSocketServer();
+            sensorSocketServer = new SensorSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
@@ -84,6 +86,10 @@ public class HardwareService extends Service {
         if (audioSocketServer != null) {
             audioSocketServer.stopServer();
             audioSocketServer = null;
+        }
+        if (sensorSocketServer != null) {
+            sensorSocketServer.stopServer();
+            sensorSocketServer = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist
