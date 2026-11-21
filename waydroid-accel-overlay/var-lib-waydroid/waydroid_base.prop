@@ -1,0 +1,17 @@
+adbd is already running as root
+ro.adb.secure=1
+ro.debuggable=0
+debug.stagefright.ccodec=0
+ro.hardware.camera=v4l2
+ro.opengles.version=196610
+waydroid.system_ota=https://ota.waydro.id/system/lineage/waydroid_arm64/GAPPS.json
+waydroid.vendor_ota=https://ota.waydro.id/vendor/waydroid_arm64/MAINLINE.json
+waydroid.tools_version=1.6.3
+ro.vndk.lite=true
+ro.product.waydroid.model=hiphi
+ro.sf.lcd_density=420
+persist.waydroid.fake_wifi=*
+ro.hardware.vulkan=freedreno
+ro.hardware.egl=angle
+ro.hardware.gralloc=default
+debug.renderengine.backend=skiavkthreaded

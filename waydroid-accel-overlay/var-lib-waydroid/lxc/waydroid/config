@@ -1,0 +1,44 @@
+adbd is already running as root
+# Waydroid LXC Config
+
+lxc.rootfs.path = /var/lib/waydroid/rootfs
+lxc.arch = aarch64
+lxc.autodev = 0
+# lxc.autodev.tmpfs.size = 25000000
+
+lxc.cap.keep = audit_control sys_nice wake_alarm setpcap setgid setuid sys_ptrace sys_admin wake_alarm block_suspend sys_time net_admin net_raw net_bind_service kill dac_override dac_read_search fsetid mknod syslog chown sys_resource fowner ipc_lock sys_chroot
+
+lxc.mount.auto = cgroup:ro sys:ro proc
+
+lxc.console.path = none
+
+lxc.include = /var/lib/waydroid/lxc/waydroid/config_nodes
+lxc.include = /var/lib/waydroid/lxc/waydroid/config_session
+
+lxc.hook.post-stop = /usr/lib/waydroid/data/scripts/waydroid-post-stop.sh
+
+lxc.uts.name = waydroid
+
+lxc.apparmor.profile = unconfined
+lxc.seccomp.profile = /var/lib/waydroid/lxc/waydroid/waydroid.seccomp
+
+lxc.no_new_privs = 1
+
+lxc.init.cmd = /init
+
+lxc.net.0.type = veth
+lxc.net.0.flags = up
+lxc.net.0.link = waydroid0
+lxc.net.0.name = eth0
+lxc.net.0.hwaddr = 00:16:3e:f9:d3:03
+lxc.net.0.mtu = 1500
+
+lxc.pty.max = 10
+lxc.seccomp.allow_nesting = 1
+
+lxc.mount.entry = /dev/dri/renderD128 dev/dri/renderD128 none bind,optional,create=file 0 0
+lxc.cgroup2.devices.allow = c 81:* rwm
+lxc.mount.entry = /dev/video10 dev/video10 none bind,optional,create=file 0 0
+lxc.mount.entry = /dev/video11 dev/video11 none bind,optional,create=file 0 0
+lxc.cgroup2.devices.allow = c 249:1 rwm
+lxc.cgroup.devices.allow = c 249:1 rwm
