@@ -71,3 +71,4 @@ ro.hardware.vulkan=freedreno
 ro.hardware.egl=angle
 ro.hardware.gralloc=default
 debug.renderengine.backend=skiavkthreaded
+persist.waydroid.fake_wifi=*
