@@ -90,6 +90,18 @@ public class CameraSocketServer {
                     Log.i(TAG, "Camera client connected on " + socketPath);
                     clients.add(client);
                     updateCameraState();
+                    new Thread(() -> {
+                        try {
+                            while (client.getInputStream().read() != -1) {}
+                        } catch (IOException ignored) {
+                        } finally {
+                            if (clients.remove(client)) {
+                                Log.i(TAG, "Camera client disconnected on " + socketPath);
+                                try { client.close(); } catch (IOException ignored) {}
+                                updateCameraState();
+                            }
+                        }
+                    }, "CamClientWatch-" + lensFacing).start();
                 }
             } catch (ErrnoException | IOException e) {
                 if (isRunning) {
@@ -192,13 +204,13 @@ public class CameraSocketServer {
         try {
             if (cameraDevice == null || imageReader == null) return;
             Surface surface = imageReader.getSurface();
-            CaptureRequest.Builder builder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+            CaptureRequest.Builder builder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
             builder.addTarget(surface);
             builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
-            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
             builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
-            builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(24, 30));
+            builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(15, 30));
 
             cameraDevice.createCaptureSession(Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
                 @Override
