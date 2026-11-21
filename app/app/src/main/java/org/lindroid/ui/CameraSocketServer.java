@@ -120,6 +120,9 @@ public class CameraSocketServer {
         Size[] sizes = map.getOutputSizes(ImageFormat.YUV_420_888);
         if (sizes == null || sizes.length == 0) return new Size(1280, 720);
 
+        for (Size s : sizes) {
+            if (s.getWidth() == 1280 && s.getHeight() == 720) return s;
+        }
         Size best = null;
         for (Size s : sizes) {
             if (s.getWidth() <= MAX_WIDTH && s.getHeight() <= MAX_HEIGHT) {
@@ -286,6 +289,7 @@ public class CameraSocketServer {
 
     private static void copyPlane(Image.Plane plane, int width, int height, byte[] out, int outOffset) {
         ByteBuffer buf = plane.getBuffer();
+        buf.rewind();
         int rowStride = plane.getRowStride();
         int pixelStride = plane.getPixelStride();
         int pos = outOffset;
