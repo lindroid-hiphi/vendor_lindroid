@@ -75,7 +75,7 @@ public class CameraSocketServer {
                 if (socketFile.exists() && !socketFile.delete()) {
                     Log.w(TAG, "Failed to delete old camera socket: " + socketPath);
                 }
-                FileDescriptor socketFd = Os.socket(OsConstants.AF_UNIX, OsConstants.SOCK_SEQPACKET, 0);
+                FileDescriptor socketFd = Os.socket(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0);
                 Os.setsockoptInt(socketFd, OsConstants.SOL_SOCKET, OsConstants.SO_SNDBUF, 4 * 1024 * 1024);
                 Os.bind(socketFd, Constants.createUnixSocketAddressObj(socketPath));
                 Os.chmod(socketPath, 0666);
@@ -290,6 +290,7 @@ public class CameraSocketServer {
                         os.write(frame, offset, len);
                         offset += len;
                     }
+                    os.flush();
                 } catch (IOException e) {
                     clients.remove(client);
                     try { client.close(); } catch (IOException ignored) {}

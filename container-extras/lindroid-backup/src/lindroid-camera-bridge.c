@@ -113,7 +113,7 @@ int main(int argc, char **argv) {
                 if (readers <= 0) continue;
             }
 
-            int sfd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+            int sfd = socket(AF_UNIX, SOCK_STREAM, 0);
             if (sfd < 0) {
                 usleep(200000);
                 continue;
