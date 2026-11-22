@@ -59,6 +59,8 @@ public class CameraSocketServer {
     private CameraDevice cameraDevice;
     private CameraCaptureSession captureSession;
     private ImageReader imageReader;
+    private final Handler lifecycleHandler = new Handler(android.os.Looper.getMainLooper());
+    private final Runnable delayedCloseRunnable = this::closeCameraLocked;
     private volatile boolean isRunning = false;
     private volatile boolean cameraActive = false;
 
@@ -114,14 +116,19 @@ public class CameraSocketServer {
     private String findCameraId() throws CameraAccessException {
         if (cameraManager == null) return null;
         String fallback = null;
+        String logicalMatch = null;
         for (String id : cameraManager.getCameraIdList()) {
             if (fallback == null) fallback = id;
             CameraCharacteristics chars = cameraManager.getCameraCharacteristics(id);
             Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
             if (facing != null && facing == lensFacing) {
-                return id;
+                if (logicalMatch == null) logicalMatch = id;
+                if (chars.getPhysicalCameraIds().isEmpty()) {
+                    return id;
+                }
             }
         }
+        if (logicalMatch != null) return logicalMatch;
         return lensFacing == CameraCharacteristics.LENS_FACING_BACK ? fallback : null;
     }
 
@@ -133,7 +140,7 @@ public class CameraSocketServer {
         if (sizes == null || sizes.length == 0) return new Size(1280, 720);
 
         for (Size s : sizes) {
-            if (s.getWidth() == 1280 && s.getHeight() == 720) return s;
+            if (s.getWidth() == 1920 && s.getHeight() == 1080) return s;
         }
         Size best = null;
         for (Size s : sizes) {
@@ -148,6 +155,9 @@ public class CameraSocketServer {
 
     @SuppressLint("MissingPermission")
     private synchronized void updateCameraState() {
+        if (!clients.isEmpty()) {
+            lifecycleHandler.removeCallbacks(delayedCloseRunnable);
+        }
         if (!clients.isEmpty() && !cameraActive) {
             try {
                 String camId = findCameraId();
@@ -189,6 +199,9 @@ public class CameraSocketServer {
                     public void onError(@NonNull CameraDevice camera, int error) {
                         Log.e(TAG, "Camera open error: " + error);
                         closeCameraLocked();
+                        if (!clients.isEmpty() && isRunning) {
+                            lifecycleHandler.postDelayed(CameraSocketServer.this::updateCameraState, 500);
+                        }
                     }
                 }, cameraHandler);
             } catch (Exception e) {
@@ -196,7 +209,8 @@ public class CameraSocketServer {
                 closeCameraLocked();
             }
         } else if (clients.isEmpty() && cameraActive) {
-            closeCameraLocked();
+            lifecycleHandler.removeCallbacks(delayedCloseRunnable);
+            lifecycleHandler.postDelayed(delayedCloseRunnable, 1500);
         }
     }
 
