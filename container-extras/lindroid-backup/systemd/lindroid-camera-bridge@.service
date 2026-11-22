@@ -1,12 +1,12 @@
 [Unit]
 Description=Lindroid Camera %i V4L2 Bridge
-After=local-fs.target
+After=systemd-user-sessions.service
 
 [Service]
 Type=simple
-ExecStart=/bin/sh -c 'DEV=$((10 + %i)); exec /usr/local/bin/lindroid-camera-bridge /lindroid/camera%i_socket /dev/video$DEV'
+ExecStart=/bin/sh -c 'case "%i" in 0) exec /usr/local/bin/lindroid-camera-bridge /lindroid/camera0_socket /dev/video10 yu12;; 1) exec /usr/local/bin/lindroid-camera-bridge /lindroid/camera1_socket /dev/video11 yu12;; 2) exec /usr/local/bin/lindroid-camera-bridge /lindroid/camera0_socket /dev/video12 mjpg;; 3) exec /usr/local/bin/lindroid-camera-bridge /lindroid/camera1_socket /dev/video13 mjpg;; *) exit 1;; esac'
 Restart=always
-RestartSec=1
+RestartSec=2
 
 [Install]
 WantedBy=multi-user.target
