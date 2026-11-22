@@ -201,29 +201,16 @@ int main(int argc, char **argv) {
         uint32_t next_free_idx = 1;
         int ifd = inotify_init1(IN_NONBLOCK);
         int wd = (ifd >= 0) ? inotify_add_watch(ifd, dev_path, IN_OPEN | IN_CLOSE_WRITE | IN_CLOSE_NOWRITE) : -1;
-        if (ifd >= 0 && is_mjpg) {
-            char *pid_str = (char *)calloc(32, 1);
-            char *wpath = (char *)calloc(128, 1);
-            FILE *fp = popen("lxc-info -P /var/lib/waydroid/lxc -n waydroid -pH 2>/dev/null", "r");
-            if (fp && pid_str && wpath) {
-                if (fgets(pid_str, 32, fp)) {
-                    long wpid = strtol(pid_str, NULL, 10);
-                    if (wpid > 1) {
-                        snprintf(wpath, 128, "/proc/%ld/root%s", wpid, dev_path);
-                        inotify_add_watch(ifd, wpath, IN_OPEN | IN_CLOSE_WRITE | IN_CLOSE_NOWRITE);
-                    }
-                }
-            }
-            if (fp) pclose(fp);
-            free(wpath);
-            free(pid_str);
-        }
         int readers = 0; uint64_t zero_since_ms = 0;
 
         while (wd >= 0) {
             if (readers <= 0) {
                 struct pollfd pfd = { .fd = ifd, .events = POLLIN, .revents = 0 };
                 if (poll(&pfd, 1, -1) <= 0) continue;
+                drain_inotify(ifd, &readers, &zero_since_ms);
+                if (readers <= 0) continue;
+                /* Debounce brief format-probe opens (udev / WirePlumber / ExternalCameraHAL) */
+                usleep(250000);
                 drain_inotify(ifd, &readers, &zero_since_ms);
                 if (readers <= 0) continue;
             }
