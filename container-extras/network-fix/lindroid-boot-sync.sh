@@ -1,4 +1,3 @@
-adbd is already running as root
 #!/bin/sh
 
 sync_v4l2_nodes() {

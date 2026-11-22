@@ -1,0 +1,6 @@
+[Common]
+OutlineCloseButton=true
+
+[Windeco]
+ButtonSize=ButtonVeryLarge
+TitleAlignment=AlignCenter
