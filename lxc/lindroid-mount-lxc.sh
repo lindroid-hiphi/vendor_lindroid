@@ -25,10 +25,3 @@ for sub in log run rootfs rootfs_ro container hooks; do
     /system/bin/chmod 0770 "${MOUNT_DIR}/${sub}"
 done
 
-# 4. Apply Waydroid/Lindroid BPF & NAT network hook if installed on LXC volume
-if [ -x "${MOUNT_DIR}/hooks/waydroid-net-hook.sh" ]; then
-    (
-        sleep 10
-        "${MOUNT_DIR}/hooks/waydroid-net-hook.sh" >/dev/null 2>&1 || true
-    ) &
-fi
