@@ -1,32 +1,32 @@
-adbd is already running as root
 #!/bin/sh
-mountpoint -q /sys/fs/bpf || mount -t bpf bpffs /sys/fs/bpf 2>/dev/null || true
-[ -x /usr/local/bin/wd_bpf_uid_perm ] && /usr/local/bin/wd_bpf_uid_perm >/dev/null 2>&1 || true
 
-while true; do
-    ip rule show | grep -q "^1:.*iif waydroid0 lookup main" || \
-        ip rule add pref 1 iif waydroid0 lookup main 2>/dev/null || true
-    ip rule show | grep -q "^2:.*from 192.168.240.0/24 lookup main" || \
-        ip rule add pref 2 from 192.168.240.0/24 lookup main 2>/dev/null || true
-    ip rule show | grep -q "^3:.*to 192.168.240.0/24 lookup main" || \
-        ip rule add pref 3 to 192.168.240.0/24 lookup main 2>/dev/null || true
-    ip rule show | grep -q "^10:.*from all lookup main" || \
-        ip rule add pref 10 from all lookup main 2>/dev/null || true
+# 1. Apply Android 17 netd BPF UID permissions & allowlist (requires /sys/fs/bpf bind-mounted in LXC config)
+if [ -x /usr/local/sbin/wd_bpf_uid_perm ]; then
+    /usr/local/sbin/wd_bpf_uid_perm >/dev/null 2>&1 || true
+fi
 
-    GW_LINE=$(ip route show table all | awk '/default via/ && (/wlan0/ || /rmnet_data/) {print $3, $5; exit}')
-    if [ -n "$GW_LINE" ]; then
-        set -- $GW_LINE
-        ip route replace default via "$1" dev "$2" 2>/dev/null || true
-    fi
+# 2. Configure host-shared xtables (must use iptables-legacy to match Android netd)
+IPT="/usr/sbin/iptables-legacy -w"
+$IPT -C INPUT -i waydroid0 -j ACCEPT 2>/dev/null || \
+    $IPT -I INPUT 1 -i waydroid0 -j ACCEPT 2>/dev/null || true
+$IPT -C FORWARD -i waydroid0 -j ACCEPT 2>/dev/null || \
+    $IPT -I FORWARD 1 -i waydroid0 -j ACCEPT 2>/dev/null || true
+$IPT -C FORWARD -o waydroid0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || \
+    $IPT -I FORWARD 2 -o waydroid0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
+$IPT -t nat -C POSTROUTING -s 192.168.240.0/24 ! -d 192.168.240.0/24 -j MASQUERADE 2>/dev/null || \
+    $IPT -t nat -I POSTROUTING 1 -s 192.168.240.0/24 ! -d 192.168.240.0/24 -j MASQUERADE 2>/dev/null || true
 
-    iptables-legacy -C INPUT -i waydroid0 -j ACCEPT 2>/dev/null || \
-        iptables-legacy -I INPUT 1 -i waydroid0 -j ACCEPT 2>/dev/null || true
-    iptables-legacy -C FORWARD -i waydroid0 -j ACCEPT 2>/dev/null || \
-        iptables-legacy -I FORWARD 1 -i waydroid0 -j ACCEPT 2>/dev/null || true
-    iptables-legacy -C FORWARD -o waydroid0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || \
-        iptables-legacy -I FORWARD 2 -o waydroid0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
-    iptables-legacy -t nat -C POSTROUTING -s 192.168.240.0/24 ! -d 192.168.240.0/24 -j MASQUERADE 2>/dev/null || \
-        iptables-legacy -t nat -I POSTROUTING 1 -s 192.168.240.0/24 ! -d 192.168.240.0/24 -j MASQUERADE 2>/dev/null || true
-
-    sleep 5
-done
+# 3. Configure Waydroid guest routing, DNS, and QUIC/UDP-443 fallback
+waydroid shell -- sh -c '
+chmod 0666 /dev/socket/dnsproxyd 2>/dev/null || true
+sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1 || true
+settings delete global http_proxy 2>/dev/null || true
+settings delete global global_http_proxy_host 2>/dev/null || true
+settings delete global global_http_proxy_port 2>/dev/null || true
+settings put global private_dns_mode off
+iptables -t filter -C OUTPUT -d 192.168.240.1 -j ACCEPT 2>/dev/null || iptables -t filter -I OUTPUT 1 -d 192.168.240.1 -j ACCEPT 2>/dev/null || true
+iptables -t filter -C OUTPUT -p udp --dport 443 -j REJECT 2>/dev/null || iptables -t filter -A OUTPUT -p udp --dport 443 -j REJECT 2>/dev/null || true
+iptables -t nat -F OUTPUT 2>/dev/null || true
+iptables -t nat -A OUTPUT -d 192.168.240.0/24 -j RETURN 2>/dev/null || true
+iptables -t nat -A OUTPUT -d 127.0.0.0/8 -j RETURN 2>/dev/null || true
+' 2>/dev/null || true

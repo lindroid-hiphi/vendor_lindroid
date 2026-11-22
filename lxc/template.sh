@@ -461,6 +461,7 @@ lxc.mount.entry = /dev/ashmem dev/ashmem none bind,optional,rw,create=file
 lxc.mount.entry = /dev/input dev/input none rbind,optional,rw,create=dir
 lxc.mount.entry = selinuxfs sys/fs/selinux selinuxfs optional 0 0
 lxc.mount.entry = /dev/binderfs dev/binderfs bind bind,create=dir,optional 0 0
+lxc.mount.entry = /sys/fs/bpf sys/fs/bpf none rbind,optional,rw,create=dir
 
 # Sockets dir
 lxc.mount.entry = /data/lindroid/mnt lindroid bind bind,create=dir,optional 0 0

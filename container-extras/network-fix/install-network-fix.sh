@@ -16,6 +16,8 @@ done
 /data/lindroid/lxc/hooks/waydroid-net-hook.sh
 '
 
+ldb "cat > /tmp/wd_bpf_uid_perm.c && gcc -O2 /tmp/wd_bpf_uid_perm.c -o /usr/local/sbin/wd_bpf_uid_perm && chmod 755 /usr/local/sbin/wd_bpf_uid_perm && rm -f /tmp/wd_bpf_uid_perm.c" < "$DIR/wd_bpf_uid_perm.c"
+
 ldb "cat > /usr/local/bin/lindroid-net-sync.sh && chmod 755 /usr/local/bin/lindroid-net-sync.sh" < "$DIR/lindroid-net-sync.sh"
 ldb "cat > /usr/local/bin/lindroid-boot-sync.sh && chmod 755 /usr/local/bin/lindroid-boot-sync.sh" < "$DIR/lindroid-boot-sync.sh"
 ldb << 'EOF'
