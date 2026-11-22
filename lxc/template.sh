@@ -429,6 +429,8 @@ lxc.cgroup.devices.allow = c 1:8 rwm
 lxc.cgroup.devices.allow = c 1:9 rwm
 ### /dev/pts/*
 lxc.cgroup.devices.allow = c 136:* rwm
+### dma_heap
+lxc.cgroup.devices.allow = c 249:* rwm
 ### fuse
 lxc.cgroup.devices.allow = c 10:229 rwm
 
@@ -466,6 +468,7 @@ lxc.mount.entry = /data/lindroid/mnt lindroid bind bind,create=dir,optional 0 0
 # GPU devices
 lxc.mount.entry = /dev/dri dev/dri none bind,optional,rw,create=dir
 lxc.mount.entry = /dev/kgsl-3d0 dev/kgsl-3d0 none bind,optional,create=file
+lxc.mount.entry = /dev/dma_heap dev/dma_heap none rbind,optional,create=dir
 lxc.mount.entry = /dev/mali0 dev/mali0 none bind,optional,create=file
 lxc.mount.entry = /dev/pvr_sync dev/pvr_sync none bind,optional,create=file
 # -- static Lindroid configuration ends here --
