@@ -29,9 +29,12 @@ import androidx.annotation.NonNull;
 import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -41,8 +44,11 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public class CameraSocketServer {
     private static final String TAG = "CameraSocketServer";
-    private static final int MAX_WIDTH = 1920;
-    private static final int MAX_HEIGHT = 1080;
+    private static final int MAGIC_LCAP = 0x5041434C; // "LCAP"
+    private static final int MAGIC_LREQ = 0x5145524C; // "LREQ"
+    private static final int MAGIC_LIMG = 0x474D494C; // "LIMG"
+    private static final int DEFAULT_MAX_WIDTH = 1920;
+    private static final int DEFAULT_MAX_HEIGHT = 1080;
     private static final int CHUNK_SIZE = 65536;
 
     private final CameraManager cameraManager;
@@ -63,6 +69,12 @@ public class CameraSocketServer {
     private final Runnable delayedCloseRunnable = this::closeCameraLocked;
     private volatile boolean isRunning = false;
     private volatile boolean cameraActive = false;
+
+    private volatile int requestedWidth = 0;
+    private volatile int requestedHeight = 0;
+    private volatile int requestedMaxFps = 30;
+    private volatile int activeWidth = 0;
+    private volatile int activeHeight = 0;
 
     public CameraSocketServer(Context context, int lensFacing, String socketPath) {
         this.cameraManager = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
@@ -90,20 +102,9 @@ public class CameraSocketServer {
                 while (isRunning) {
                     LocalSocket client = serverSocket.accept();
                     Log.i(TAG, "Camera client connected on " + socketPath);
+                    sendCapabilitiesPacket(client);
                     clients.add(client);
-                    updateCameraState();
-                    new Thread(() -> {
-                        try {
-                            while (client.getInputStream().read() != -1) {}
-                        } catch (IOException ignored) {
-                        } finally {
-                            if (clients.remove(client)) {
-                                Log.i(TAG, "Camera client disconnected on " + socketPath);
-                                try { client.close(); } catch (IOException ignored) {}
-                                updateCameraState();
-                            }
-                        }
-                    }, "CamClientWatch-" + lensFacing).start();
+                    new Thread(() -> handleClient(client), "CamClientWatch-" + lensFacing).start();
                 }
             } catch (ErrnoException | IOException e) {
                 if (isRunning) {
@@ -111,6 +112,125 @@ public class CameraSocketServer {
                 }
             }
         });
+    }
+
+    private void handleClient(LocalSocket client) {
+        try {
+            InputStream is = client.getInputStream();
+            client.setSoTimeout(40);
+            byte[] cmdBuf = new byte[16];
+            try {
+                int read = readFullyTimeout(is, cmdBuf, 16);
+                if (read == 16) {
+                    ByteBuffer bb = ByteBuffer.wrap(cmdBuf).order(ByteOrder.LITTLE_ENDIAN);
+                    int magic = bb.getInt();
+                    int w = bb.getInt();
+                    int h = bb.getInt();
+                    int fps = bb.getInt();
+                    if (magic == MAGIC_LREQ) {
+                        if (w == 0 && h == 0) {
+                            Log.i(TAG, "Capability probe completed on " + socketPath);
+                            return;
+                        }
+                        Log.i(TAG, "Client requested mode " + w + "x" + h + "@" + fps + "fps on " + socketPath);
+                        requestedWidth = w;
+                        requestedHeight = h;
+                        requestedMaxFps = fps > 0 ? fps : 30;
+                    }
+                }
+            } catch (IOException ignored) {
+            }
+            client.setSoTimeout(0);
+            updateCameraState();
+
+            while (isRunning) {
+                int r = readFullyTimeout(is, cmdBuf, 16);
+                if (r < 0) break;
+                if (r == 16) {
+                    ByteBuffer bb = ByteBuffer.wrap(cmdBuf).order(ByteOrder.LITTLE_ENDIAN);
+                    if (bb.getInt() == MAGIC_LREQ) {
+                        int w = bb.getInt();
+                        int h = bb.getInt();
+                        int fps = bb.getInt();
+                        if (w > 0 && h > 0 && (w != activeWidth || h != activeHeight)) {
+                            Log.i(TAG, "Client switched mode to " + w + "x" + h + "@" + fps + "fps on " + socketPath);
+                            requestedWidth = w;
+                            requestedHeight = h;
+                            requestedMaxFps = fps > 0 ? fps : 30;
+                            reconfigureCameraMode();
+                        }
+                    }
+                }
+            }
+        } catch (IOException ignored) {
+        } finally {
+            if (clients.remove(client)) {
+                Log.i(TAG, "Camera client disconnected on " + socketPath);
+                try { client.close(); } catch (IOException ignored) {}
+                updateCameraState();
+            }
+        }
+    }
+
+    private static int readFullyTimeout(InputStream is, byte[] buf, int len) throws IOException {
+        int got = 0;
+        while (got < len) {
+            int n = is.read(buf, got, len - got);
+            if (n < 0) return got == 0 ? -1 : got;
+            got += n;
+        }
+        return got;
+    }
+
+    private void sendCapabilitiesPacket(LocalSocket client) {
+        try {
+            String camId = findCameraId();
+            if (camId == null) return;
+            CameraCharacteristics chars = cameraManager.getCameraCharacteristics(camId);
+            StreamConfigurationMap map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            List<Size> validSizes = new ArrayList<>();
+            if (map != null) {
+                Size[] sizes = map.getOutputSizes(ImageFormat.YUV_420_888);
+                if (sizes != null) {
+                    Arrays.sort(sizes, (a, b) -> Integer.compare(b.getWidth() * b.getHeight(), a.getWidth() * a.getHeight()));
+                    for (Size s : sizes) {
+                        if (s.getWidth() >= 160 && s.getHeight() >= 120 && s.getWidth() <= 3840 && s.getHeight() <= 2160) {
+                            validSizes.add(s);
+                        }
+                    }
+                }
+            }
+            Range<Integer>[] fpsRanges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+            int numFps = fpsRanges != null ? fpsRanges.length : 0;
+            int totalBytes = 12 + validSizes.size() * 8 + numFps * 8;
+            ByteBuffer pkt = ByteBuffer.allocate(totalBytes).order(ByteOrder.LITTLE_ENDIAN);
+            pkt.putInt(MAGIC_LCAP);
+            pkt.putInt(validSizes.size());
+            pkt.putInt(numFps);
+            for (Size s : validSizes) {
+                pkt.putInt(s.getWidth());
+                pkt.putInt(s.getHeight());
+            }
+            if (fpsRanges != null) {
+                for (Range<Integer> r : fpsRanges) {
+                    pkt.putInt(r.getLower());
+                    pkt.putInt(r.getUpper());
+                }
+            }
+            OutputStream os = client.getOutputStream();
+            os.write(pkt.array());
+            os.flush();
+            Log.i(TAG, "Broadcasted LCAP (" + validSizes.size() + " modes, " + numFps + " fps ranges) on " + socketPath);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to send LCAP packet on " + socketPath, e);
+        }
+    }
+
+    private synchronized void reconfigureCameraMode() {
+        if (cameraActive) {
+            closeCameraLocked();
+        }
+        updateCameraState();
     }
 
     private String findCameraId() throws CameraAccessException {
@@ -139,18 +259,55 @@ public class CameraSocketServer {
         Size[] sizes = map.getOutputSizes(ImageFormat.YUV_420_888);
         if (sizes == null || sizes.length == 0) return new Size(1280, 720);
 
+        int reqW = requestedWidth;
+        int reqH = requestedHeight;
+        if (reqW > 0 && reqH > 0) {
+            for (Size s : sizes) {
+                if (s.getWidth() == reqW && s.getHeight() == reqH) return s;
+            }
+            Size closest = sizes[0];
+            long bestScore = Long.MAX_VALUE;
+            for (Size s : sizes) {
+                long dw = Math.abs((long) s.getWidth() - reqW);
+                long dh = Math.abs((long) s.getHeight() - reqH);
+                long score = dw * 1000L + dh * 1000L + Math.abs((long) s.getWidth() * s.getHeight() - (long) reqW * reqH) / 1000L;
+                if (score < bestScore) {
+                    bestScore = score;
+                    closest = s;
+                }
+            }
+            return closest;
+        }
+
         for (Size s : sizes) {
             if (s.getWidth() == 1920 && s.getHeight() == 1080) return s;
         }
         Size best = null;
         for (Size s : sizes) {
-            if (s.getWidth() <= MAX_WIDTH && s.getHeight() <= MAX_HEIGHT) {
+            if (s.getWidth() <= DEFAULT_MAX_WIDTH && s.getHeight() <= DEFAULT_MAX_HEIGHT) {
                 if (best == null || (s.getWidth() * s.getHeight() > best.getWidth() * best.getHeight())) {
                     best = s;
                 }
             }
         }
         return best != null ? best : sizes[0];
+    }
+
+    private Range<Integer> chooseBestFpsRange(String camId) throws CameraAccessException {
+        CameraCharacteristics chars = cameraManager.getCameraCharacteristics(camId);
+        Range<Integer>[] ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+        int target = requestedMaxFps > 0 ? requestedMaxFps : 30;
+        if (ranges == null || ranges.length == 0) return new Range<>(15, 30);
+        Range<Integer> best = null;
+        for (Range<Integer> r : ranges) {
+            if (r.getUpper() <= target) {
+                if (best == null || r.getUpper() > best.getUpper() ||
+                    (r.getUpper().equals(best.getUpper()) && r.getLower() < best.getLower())) {
+                    best = r;
+                }
+            }
+        }
+        return best != null ? best : ranges[0];
     }
 
     @SuppressLint("MissingPermission")
@@ -166,14 +323,17 @@ public class CameraSocketServer {
                     return;
                 }
                 Size size = chooseBestSize(camId);
-                Log.i(TAG, "Opening camera " + camId + " at " + size.getWidth() + "x" + size.getHeight());
+                Range<Integer> fpsRange = chooseBestFpsRange(camId);
+                activeWidth = size.getWidth();
+                activeHeight = size.getHeight();
+                Log.i(TAG, "Opening camera " + camId + " at " + activeWidth + "x" + activeHeight + " fps=" + fpsRange);
 
                 cameraActive = true;
                 cameraThread = new HandlerThread("LindroidCam-" + lensFacing);
                 cameraThread.start();
                 cameraHandler = new Handler(cameraThread.getLooper());
 
-                imageReader = ImageReader.newInstance(size.getWidth(), size.getHeight(), ImageFormat.YUV_420_888, 3);
+                imageReader = ImageReader.newInstance(activeWidth, activeHeight, ImageFormat.YUV_420_888, 3);
                 imageReader.setOnImageAvailableListener(this::onImageAvailable, cameraHandler);
 
                 cameraManager.openCamera(camId, new CameraDevice.StateCallback() {
@@ -187,7 +347,7 @@ public class CameraSocketServer {
                             }
                             cameraDevice = camera;
                         }
-                        startCaptureSession(camId);
+                        startCaptureSession(camId, fpsRange);
                     }
 
                     @Override
@@ -210,11 +370,11 @@ public class CameraSocketServer {
             }
         } else if (clients.isEmpty() && cameraActive) {
             lifecycleHandler.removeCallbacks(delayedCloseRunnable);
-            lifecycleHandler.postDelayed(delayedCloseRunnable, 1500);
+            lifecycleHandler.postDelayed(delayedCloseRunnable, 150);
         }
     }
 
-    private void startCaptureSession(String camId) {
+    private void startCaptureSession(String camId, Range<Integer> fpsRange) {
         try {
             if (cameraDevice == null || imageReader == null) return;
             Surface surface = imageReader.getSurface();
@@ -224,7 +384,7 @@ public class CameraSocketServer {
             builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
             builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
-            builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(15, 30));
+            builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
 
             cameraDevice.createCaptureSession(Collections.singletonList(surface), new CameraCaptureSession.StateCallback() {
                 @Override
@@ -232,7 +392,7 @@ public class CameraSocketServer {
                     captureSession = session;
                     try {
                         session.setRepeatingRequest(builder.build(), null, cameraHandler);
-                        Log.i(TAG, "Camera streaming active on " + socketPath);
+                        Log.i(TAG, "Camera streaming active on " + socketPath + " (" + activeWidth + "x" + activeHeight + ")");
                     } catch (CameraAccessException e) {
                         Log.e(TAG, "Failed repeating request", e);
                     }
@@ -263,7 +423,7 @@ public class CameraSocketServer {
 
             byte[] frame = new byte[16 + payloadLen];
             ByteBuffer hdr = ByteBuffer.wrap(frame, 0, 16).order(ByteOrder.LITTLE_ENDIAN);
-            hdr.putInt(0x474D494C);
+            hdr.putInt(MAGIC_LIMG);
             hdr.putInt(w);
             hdr.putInt(h);
             hdr.putInt(payloadLen);
@@ -337,6 +497,8 @@ public class CameraSocketServer {
 
     private synchronized void closeCameraLocked() {
         cameraActive = false;
+        activeWidth = 0;
+        activeHeight = 0;
         pendingFrame.set(null);
         if (captureSession != null) {
             try { captureSession.close(); } catch (Exception ignored) {}
