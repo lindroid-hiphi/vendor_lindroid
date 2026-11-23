@@ -24,6 +24,7 @@ struct uid_owner_val {
 };
 
 int main(void) {
+    /* 1. Grant INTERNET + ACCESS_LOCAL_NETWORK in map_netd_uid_permission_chunk_map (0x03) */
     int chunk_fd = bpf_obj_get("/sys/fs/bpf/netd_shared/map_netd_uid_permission_chunk_map");
     if (chunk_fd >= 0) {
         uint64_t *chunk = calloc(128, sizeof(uint64_t));
@@ -44,6 +45,7 @@ int main(void) {
         close(chunk_fd);
     }
 
+    /* 2. Allowlist Waydroid app UIDs in map_netd_uid_owner_map (HAPPY_BOX | DOZABLE | POWERSAVE | RESTRICTED | LOW_POWER_STANDBY | BACKGROUND = 0x1075) */
     int owner_fd = bpf_obj_get("/sys/fs/bpf/netd_shared/map_netd_uid_owner_map");
     if (owner_fd < 0) {
         perror("BPF_OBJ_GET map_netd_uid_owner_map");

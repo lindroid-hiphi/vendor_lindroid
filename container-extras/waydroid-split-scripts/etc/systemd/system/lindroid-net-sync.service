@@ -1,0 +1,12 @@
+[Unit]
+Description=Lindroid Default Route Sync
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/lindroid-net-sync.sh
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
