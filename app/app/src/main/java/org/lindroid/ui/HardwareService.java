@@ -27,6 +27,7 @@ public class HardwareService extends Service {
     private PowerSocketServer powerSocketServer;
     private GpsSocketServer gpsSocketServer;
     private VibratorSocketServer vibratorSocketServer;
+    private WifiSocketServer wifiSocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
@@ -82,6 +83,7 @@ public class HardwareService extends Service {
             powerSocketServer = new PowerSocketServer();
             gpsSocketServer = new GpsSocketServer(this);
             vibratorSocketServer = new VibratorSocketServer(this);
+            wifiSocketServer = new WifiSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
@@ -129,6 +131,10 @@ public class HardwareService extends Service {
         if (vibratorSocketServer != null) {
             vibratorSocketServer.stopServer();
             vibratorSocketServer = null;
+        }
+        if (wifiSocketServer != null) {
+            wifiSocketServer.stopServer();
+            wifiSocketServer = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist
