@@ -24,7 +24,14 @@ public class HardwareService extends Service {
     private SensorSocketServer sensorSocketServer;
     private CameraSocketServer camera0Server;
     private CameraSocketServer camera1Server;
+    private PowerSocketServer powerSocketServer;
     private boolean started = false;
+
+    public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
+        if (powerSocketServer != null) {
+            powerSocketServer.setListener(listener);
+        }
+    }
 
     public static HardwareService getInstance() {
         return instance;
@@ -70,6 +77,7 @@ public class HardwareService extends Service {
             sensorSocketServer = new SensorSocketServer(this);
             camera0Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_BACK, Constants.CAMERA0_SOCKET_PATH);
             camera1Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_FRONT, Constants.CAMERA1_SOCKET_PATH);
+            powerSocketServer = new PowerSocketServer();
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
@@ -105,6 +113,10 @@ public class HardwareService extends Service {
         if (camera1Server != null) {
             camera1Server.stopServer();
             camera1Server = null;
+        }
+        if (powerSocketServer != null) {
+            powerSocketServer.stopServer();
+            powerSocketServer = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist

@@ -14,13 +14,13 @@ import static org.lindroid.ui.NativeLib.nativeTouchEvent;
 import static org.lindroid.ui.NativeLib.nativeTouchStylusButtonEvent;
 import static org.lindroid.ui.NativeLib.nativeTouchStylusHoverEvent;
 import static org.lindroid.ui.NativeLib.nativeTouchStylusEvent;
-
 import static org.lindroid.ui.NativeLib.nativeSetAppForeground;
 import static org.lindroid.ui.NativeLib.nativeGetUiRunning;
+
 import android.annotation.SuppressLint;
-import android.content.Context;
 import android.content.Intent;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,17 +35,15 @@ import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
-import android.graphics.Canvas;
-import android.view.Choreographer;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
-import androidx.activity.OnBackPressedCallback;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
-import java.util.List;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -55,7 +53,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         View.OnHoverListener,
         View.OnGenericMotionListener {
     private static final String TAG = "DisplayActivity";
-    private static Handler mHandler; // globally makes sure the calls are ordered
+    private static Handler mHandler;
     private String mContainerName;
     private int mDisplayID = 0;
     private int mPreviousWidth = 0;
@@ -64,10 +62,11 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private float mPreviousRefresh = 0.0f;
     private Runnable mSurfaceRunnable;
     private OnBackPressedCallback backCallback;
-    private ExecutorService teardownExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService teardownExecutor = Executors.newSingleThreadExecutor();
     private SurfaceView mSurfaceView;
     private Handler mDpmsHandler;
     private Runnable mDpmsOffRunnable;
+    private volatile boolean mPowerTransitionInProgress = false;
 
     private final List<String> displayedLogs = new ArrayList<>();
     private int scrollOffset = 0;
@@ -75,7 +74,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private int visibleLines;
 
     @Override
-    @SuppressLint("ClickableViewAccessibility") // use screen reader inside linux
+    @SuppressLint("ClickableViewAccessibility")
     protected void onCreate(Bundle savedInstanceState) {
         int displayID = getIntent().getIntExtra("displayID", 0);
         String containerName = getIntent().getStringExtra("containerName");
@@ -85,11 +84,8 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         }
         mSurfaceView = new SurfaceView(this);
         setContentView(mSurfaceView);
-        final WindowInsetsController controller = getWindow().getInsetsController();
-        if (controller != null) {
-            controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        }
+        applyImmersiveSystemBars();
+
         Log.d(TAG, "Starting container: " + containerName + " on display: " + displayID);
         mDisplayID = displayID;
         mContainerName = containerName;
@@ -98,20 +94,18 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             mHandler = new Handler(Looper.getMainLooper());
         mDpmsHandler = new Handler(Looper.getMainLooper());
         mDpmsOffRunnable = () -> nativeSetAppForeground(mDisplayID, false);
+
         SurfaceHolder sh = mSurfaceView.getHolder();
         mSurfaceView.setOnTouchListener(this);
         mSurfaceView.setOnHoverListener(this);
         mSurfaceView.setOnGenericMotionListener(this);
         sh.addCallback(this);
-
-        // Hide pointer icon
         mSurfaceView.setPointerIcon(PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL));
 
-        // Register for log updates
         ContainerManager.addLogUpdateListener(mContainerName, this::onLogUpdated);
         ContainerManager.startFetchingLogs(mContainerName);
+        bindPowerActionListener();
 
-        // Back pressed handling for stopping container
         backCallback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -120,25 +114,13 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                             new MaterialAlertDialogBuilder(DisplayActivity.this);
                     builder.setTitle(R.string.stop_title);
                     builder.setMessage(R.string.stop_message);
-                    builder.setPositiveButton(R.string.yes, (dialog, which) -> {
-                        teardownExecutor.execute(() -> {
-                            try {
-                                DisplayActivity.this.stopService(new Intent(
-                                        DisplayActivity.this, HardwareService.class));
-                                ContainerManager.stop(mContainerName);
-                            } catch (Exception e) {
-                                Log.e(TAG, "Failure stopping container", e);
-                            } finally {
-                                runOnUiThread(DisplayActivity.this::finish);
-                            }
-                        });
-                    });
+                    builder.setPositiveButton(R.string.yes, (dialog, which) -> performFullShutdown());
+                    builder.setNeutralButton(R.string.reboot, (dialog, which) -> performInWindowReboot());
                     builder.setNegativeButton(R.string.no, (dialog, which) -> {
                         backCallback.setEnabled(false);
                         getOnBackPressedDispatcher().onBackPressed();
                         backCallback.setEnabled(true);
                     });
-                    builder.setNeutralButton(android.R.string.cancel, (dialog, which) -> {});
                     builder.show();
                 } else {
                     backCallback.setEnabled(false);
@@ -150,15 +132,90 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         getOnBackPressedDispatcher().addCallback(this, backCallback);
     }
 
+    private void applyImmersiveSystemBars() {
+        final WindowInsetsController controller = getWindow().getInsetsController();
+        if (controller != null) {
+            controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+            controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        }
+    }
+
+    private void bindPowerActionListener() {
+        if (mDisplayID != 0) return;
+        HardwareService svc = HardwareService.getInstance();
+        if (svc != null) {
+            svc.setPowerActionListener(action -> runOnUiThread(() -> {
+                if ("reboot".equals(action)) {
+                    performInWindowReboot();
+                } else {
+                    performFullShutdown();
+                }
+            }));
+        } else if (mDpmsHandler != null) {
+            mDpmsHandler.postDelayed(this::bindPowerActionListener, 250);
+        }
+    }
+
+    private void performFullShutdown() {
+        if (mPowerTransitionInProgress) return;
+        mPowerTransitionInProgress = true;
+        teardownExecutor.execute(() -> {
+            try {
+                stopService(new Intent(DisplayActivity.this, HardwareService.class));
+                if (mContainerName != null) {
+                    ContainerManager.stop(mContainerName);
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Failure stopping container", e);
+            } finally {
+                runOnUiThread(() -> {
+                    nativeDisplayDestroyed(mDisplayID);
+                    nativeStopInputDevice(mDisplayID);
+                    finishAndRemoveTask();
+                });
+            }
+        });
+    }
+
+    private void performInWindowReboot() {
+        if (mPowerTransitionInProgress) return;
+        mPowerTransitionInProgress = true;
+        runOnUiThread(() -> {
+            synchronized (displayedLogs) {
+                displayedLogs.clear();
+                displayedLogs.add(getString(R.string.rebooting_container));
+                scrollOffset = 0;
+            }
+            rebuildDisplaySurface();
+            drawLogs();
+        });
+        teardownExecutor.execute(() -> {
+            try {
+                stopService(new Intent(DisplayActivity.this, HardwareService.class));
+                if (mContainerName != null) {
+                    ContainerManager.stop(mContainerName);
+                }
+                Thread.sleep(1000);
+                startForegroundService(new Intent(DisplayActivity.this, HardwareService.class));
+                if (mContainerName != null) {
+                    ContainerManager.start(mContainerName);
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "Failure rebooting container", e);
+            } finally {
+                mPowerTransitionInProgress = false;
+                runOnUiThread(this::bindPowerActionListener);
+            }
+        });
+    }
+
     private void drawLogs() {
-        if(nativeGetUiRunning())
+        if (nativeGetUiRunning() && !mPowerTransitionInProgress)
             return;
         Canvas canvas = mSurfaceView.getHolder().lockCanvas();
         if (canvas != null) {
             try {
-                // clear the canvas
                 canvas.drawColor(android.graphics.Color.BLACK);
-
                 android.graphics.Paint paint = new android.graphics.Paint();
                 paint.setColor(android.graphics.Color.WHITE);
                 paint.setTextSize(24);
@@ -168,9 +225,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 int surfaceHeight = canvas.getHeight();
                 int lineHeight = (int) paint.getTextSize() + LINE_HEIGHT;
                 visibleLines = surfaceHeight / lineHeight;
-
                 int startLine = Math.max(0, displayedLogs.size() - visibleLines - scrollOffset);
-
                 int y = lineHeight;
                 for (int i = startLine; i < displayedLogs.size(); i++) {
                     canvas.drawText(displayedLogs.get(i), 10, y, paint);
@@ -183,31 +238,37 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     }
 
     private void onLogUpdated(String containerName, String latestLog) {
-        Log.d(TAG, "New log for container " + containerName + ": " + latestLog);
-
         runOnUiThread(() -> {
             synchronized (displayedLogs) {
-                String[] newLines = latestLog.split("\n");
-                for (String line : newLines) {
+                for (String line : latestLog.split("\n")) {
                     displayedLogs.add(line);
                 }
-
-                if (displayedLogs.size() > visibleLines) {
-                    scrollOffset = 0;
-                } else {
-                    scrollOffset = Math.max(0, visibleLines - displayedLogs.size());
-                }
+                scrollOffset = displayedLogs.size() > visibleLines
+                        ? 0 : Math.max(0, visibleLines - displayedLogs.size());
             }
-            // draw the logs
             drawLogs();
         });
+    }
+
+    private void triggerForegroundRenderWake() {
+        nativeSetAppForeground(mDisplayID, false);
+        nativeSetAppForeground(mDisplayID, true);
+        int cx = mPreviousWidth > 0 ? mPreviousWidth / 2 : 100;
+        int cy = mPreviousHeight > 0 ? mPreviousHeight / 2 : 100;
+        nativePointerMotionEvent(mDisplayID, Math.max(0, cx - 1), cy);
+        nativePointerMotionEvent(mDisplayID, cx, cy);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        applyImmersiveSystemBars();
         mDpmsHandler.removeCallbacks(mDpmsOffRunnable);
         nativeSetAppForeground(mDisplayID, true);
+        if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
+                && mSurfaceView.getHolder().getSurface().isValid()) {
+            mDpmsHandler.postDelayed(this::triggerForegroundRenderWake, 220);
+        }
     }
 
     @Override
@@ -220,7 +281,6 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     protected void onDestroy() {
         if (teardownExecutor != null) teardownExecutor.shutdownNow();
         super.onDestroy();
-
         if (mDpmsHandler != null) {
             mDpmsHandler.removeCallbacks(mDpmsOffRunnable);
         }
@@ -235,8 +295,6 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             if (ContainerManager.isAtLeastOneRunning() == null && HardwareService.getInstance() != null)
                 stopService(new Intent(this, HardwareService.class));
         }
-
-        // Stop log fetching and unregister listener
         ContainerManager.stopFetchingLogs(mContainerName);
         ContainerManager.removeLogUpdateListener(mContainerName, this::onLogUpdated);
     }
@@ -246,34 +304,20 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         if (motionEvent.getAction() == MotionEvent.ACTION_SCROLL) {
             int vScroll = (int) motionEvent.getAxisValue(MotionEvent.AXIS_VSCROLL);
             int hScroll = (int) motionEvent.getAxisValue(MotionEvent.AXIS_HSCROLL);
-
-            if (vScroll != 0)
-                nativePointerScrollEvent(mDisplayID, vScroll, true);
-            else if (hScroll != 0)
-                nativePointerScrollEvent(mDisplayID, hScroll, false);
+            if (vScroll != 0) nativePointerScrollEvent(mDisplayID, vScroll, true);
+            else if (hScroll != 0) nativePointerScrollEvent(mDisplayID, hScroll, false);
         }
-
         if (motionEvent.getAction() == MotionEvent.ACTION_BUTTON_PRESS ||
                 motionEvent.getAction() == MotionEvent.ACTION_BUTTON_RELEASE) {
             int x = (int) motionEvent.getX();
             int y = (int) motionEvent.getY();
             boolean isDown = motionEvent.getAction() == MotionEvent.ACTION_BUTTON_PRESS;
             switch (motionEvent.getActionButton()) {
-                case MotionEvent.BUTTON_PRIMARY:
-                    nativePointerButtonEvent(mDisplayID, 0x110, x, y, isDown);
-                    break;
-                case MotionEvent.BUTTON_SECONDARY:
-                    nativePointerButtonEvent(mDisplayID, 0x111, x, y, isDown);
-                    break;
-                case MotionEvent.BUTTON_TERTIARY:
-                    nativePointerButtonEvent(mDisplayID, 0x112, x, y, isDown);
-                    break;
-                case MotionEvent.BUTTON_BACK:
-                    nativePointerButtonEvent(mDisplayID, 0x116, x, y, isDown);
-                    break;
-                case MotionEvent.BUTTON_FORWARD:
-                    nativePointerButtonEvent(mDisplayID, 0x115, x, y, isDown);
-                    break;
+                case MotionEvent.BUTTON_PRIMARY: nativePointerButtonEvent(mDisplayID, 0x110, x, y, isDown); break;
+                case MotionEvent.BUTTON_SECONDARY: nativePointerButtonEvent(mDisplayID, 0x111, x, y, isDown); break;
+                case MotionEvent.BUTTON_TERTIARY: nativePointerButtonEvent(mDisplayID, 0x112, x, y, isDown); break;
+                case MotionEvent.BUTTON_BACK: nativePointerButtonEvent(mDisplayID, 0x116, x, y, isDown); break;
+                case MotionEvent.BUTTON_FORWARD: nativePointerButtonEvent(mDisplayID, 0x115, x, y, isDown); break;
             }
         }
         return true;
@@ -283,42 +327,33 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     public boolean onHover(View view, MotionEvent motionEvent) {
         int x = (int) motionEvent.getX(0);
         int y = (int) motionEvent.getY(0);
-        if (motionEvent.getToolType(0)  == MotionEvent.TOOL_TYPE_STYLUS) {
+        if (motionEvent.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
             int distance = (int) motionEvent.getAxisValue(MotionEvent.AXIS_DISTANCE);
             float tilt = motionEvent.getAxisValue(MotionEvent.AXIS_TILT);
             float orientation = motionEvent.getAxisValue(MotionEvent.AXIS_ORIENTATION);
-
-
-            int tiltX = (int) (tilt * Math.cos(orientation));
-            int tiltY = (int) (tilt * Math.sin(orientation));
-            int action = motionEvent.getActionMasked();
-            nativeTouchStylusHoverEvent(mDisplayID, action, x, y, distance, tiltX, tiltY);
+            nativeTouchStylusHoverEvent(mDisplayID, motionEvent.getActionMasked(), x, y, distance,
+                    (int) (tilt * Math.cos(orientation)), (int) (tilt * Math.sin(orientation)));
         } else {
             nativePointerMotionEvent(mDisplayID, x, y);
         }
         return true;
     }
 
-    @SuppressLint("ClickableViewAccessibility") // see above
+    @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouch(View view, MotionEvent motionEvent) {
         if (motionEvent.getSource() == InputDevice.SOURCE_MOUSE) {
             onGenericMotion(view, motionEvent);
             return onHover(view, motionEvent);
         }
-
-        if (motionEvent.getToolType(0)  == MotionEvent.TOOL_TYPE_STYLUS) {
+        if (motionEvent.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS) {
             int x = (int) motionEvent.getX(0);
             int y = (int) motionEvent.getY(0);
             int pressure = (int) (motionEvent.getPressure(0) * 4096);
-            float tilt = motionEvent.getAxisValue(MotionEvent.AXIS_TILT); // Tilt angle in radians
-            float orientation = motionEvent.getAxisValue(MotionEvent.AXIS_ORIENTATION); // Orientation angle in radians
-
-            // Calculate tilt_x and tilt_y using the tilt and orientation values
-            int tiltX = (int) (tilt * Math.cos(orientation) * 90);
-            int tiltY = (int) (tilt * Math.sin(orientation) * 90);
-            int action = motionEvent.getActionMasked();
-            nativeTouchStylusEvent(mDisplayID, action, pressure, x, y, tiltX, tiltY);
+            float tilt = motionEvent.getAxisValue(MotionEvent.AXIS_TILT);
+            float orientation = motionEvent.getAxisValue(MotionEvent.AXIS_ORIENTATION);
+            nativeTouchStylusEvent(mDisplayID, motionEvent.getActionMasked(), pressure, x, y,
+                    (int) (tilt * Math.cos(orientation) * 90), (int) (tilt * Math.sin(orientation) * 90));
             return true;
         }
         int pointerCount = motionEvent.getPointerCount();
@@ -328,9 +363,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             int x = (int) motionEvent.getX(i);
             int y = (int) motionEvent.getY(i);
             int pressure = (int) motionEvent.getPressure(i);
-            if (action == MotionEvent.ACTION_MOVE ||
-                    action == MotionEvent.ACTION_DOWN ||
-                    action == MotionEvent.ACTION_UP)
+            if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP)
                 nativeTouchEvent(mDisplayID, pointerId, action, pressure, x, y);
         }
         return true;
@@ -349,33 +382,24 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     }
 
     @Override
-    public void onPointerCaptureChanged(boolean hasCapture) {
-        super.onPointerCaptureChanged(hasCapture);
-        // TODO implement pointer capture
-    }
-
-    @Override
     public void surfaceCreated(@NonNull SurfaceHolder holder) {
         Surface surface = holder.getSurface();
         if (surface != null) {
             resetSurfaceChangeCache();
             nativeSurfaceCreated(mDisplayID, surface);
+            if (!nativeGetUiRunning() || mPowerTransitionInProgress) {
+                drawLogs();
+            }
         }
     }
 
     @Override
     public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int w, int h) {
-        triggerSurfaceChanged(holder, format, w, h);
-    }
-
-    private void triggerSurfaceChanged(@NonNull SurfaceHolder holder, int format, int w, int h) {
         if (mHandler == null) {
             applySurfaceChanges(holder, format, w, h);
             return;
         }
-        if (mSurfaceRunnable != null) {
-            mHandler.removeCallbacks(mSurfaceRunnable);
-        }
+        if (mSurfaceRunnable != null) mHandler.removeCallbacks(mSurfaceRunnable);
         mSurfaceRunnable = () -> applySurfaceChanges(holder, format, w, h);
         mHandler.postDelayed(mSurfaceRunnable, 200);
     }
@@ -387,9 +411,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             mSurfaceRunnable = null;
         }
         Surface surface = holder.getSurface();
-        if (surface != null) {
-            nativeSurfaceDestroyed(mDisplayID, surface);
-        }
+        if (surface != null) nativeSurfaceDestroyed(mDisplayID, surface);
         resetSurfaceChangeCache();
     }
 
@@ -403,30 +425,24 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 Log.e(TAG, "Failed to get display refresh rate", e);
             }
             int densityDpi = getResources().getConfiguration().densityDpi;
-
             boolean sizeChanged = (mPreviousWidth != w || mPreviousHeight != h);
             boolean densityChanged = (mPreviousDensityDpi != densityDpi);
             boolean refreshChanged = (Float.compare(mPreviousRefresh, refresh) != 0);
-
             if (sizeChanged || densityChanged || refreshChanged) {
                 nativeSurfaceChanged(mDisplayID, surface, densityDpi, refresh);
-
                 if (sizeChanged) {
                     nativeReconfigureInputDevice(mDisplayID, w, h);
                     mPreviousWidth = w;
                     mPreviousHeight = h;
                 }
-
                 mPreviousDensityDpi = densityDpi;
                 mPreviousRefresh = refresh;
+                triggerForegroundRenderWake();
             }
         }
     }
 
-    @Override
-    public void onConfigurationChanged(@NonNull Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        Log.i(TAG, "Config changed, rebuilding display surface");
+    private void rebuildDisplaySurface() {
         if (mHandler != null && mSurfaceRunnable != null) {
             mHandler.removeCallbacks(mSurfaceRunnable);
             mSurfaceRunnable = null;
@@ -444,16 +460,18 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         resetSurfaceChangeCache();
         mSurfaceView = new SurfaceView(this);
         setContentView(mSurfaceView);
-        WindowInsetsController c = getWindow().getInsetsController();
-        if (c != null) {
-            c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
-            c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        }
+        applyImmersiveSystemBars();
         mSurfaceView.setOnTouchListener(this);
         mSurfaceView.setOnHoverListener(this);
         mSurfaceView.setOnGenericMotionListener(this);
         mSurfaceView.setPointerIcon(PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL));
         mSurfaceView.getHolder().addCallback(this);
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        rebuildDisplaySurface();
     }
 
     private void resetSurfaceChangeCache() {
