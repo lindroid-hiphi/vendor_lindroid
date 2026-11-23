@@ -1,3 +1,4 @@
+#include <sys/stat.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/videodev2.h>
@@ -192,25 +193,27 @@ int main(int argc, char **argv) {
             }
         }
 
-        struct v4l2_buffer q0; memset(&q0, 0, sizeof(q0));
-        q0.type = V4L2_BUF_TYPE_VIDEO_OUTPUT; q0.memory = V4L2_MEMORY_MMAP; q0.index = 0; q0.bytesused = (uint32_t)init_bytes;
-        ioctl(vfd, VIDIOC_QBUF, &q0);
         enum v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_OUTPUT;
         if (ioctl(vfd, VIDIOC_STREAMON, &type) < 0) { free(bufs); close(vfd); usleep(500000); continue; }
 
-        uint32_t next_free_idx = 1;
+        uint32_t next_free_idx = 0;
+        struct stat st_watched;
+        ino_t watched_ino = (stat(dev_path, &st_watched) == 0) ? st_watched.st_ino : 0;
         int ifd = inotify_init1(IN_NONBLOCK);
-        int wd = (ifd >= 0) ? inotify_add_watch(ifd, dev_path, IN_OPEN | IN_CLOSE_WRITE | IN_CLOSE_NOWRITE) : -1;
+        int wd = (ifd >= 0) ? inotify_add_watch(ifd, dev_path, IN_OPEN | IN_CLOSE_WRITE | IN_CLOSE_NOWRITE | IN_DELETE_SELF) : -1;
         int readers = 0; uint64_t zero_since_ms = 0;
 
         while (wd >= 0) {
             if (readers <= 0) {
                 struct pollfd pfd = { .fd = ifd, .events = POLLIN, .revents = 0 };
-                if (poll(&pfd, 1, -1) <= 0) continue;
+                int pr = poll(&pfd, 1, 250);
+                struct stat st_cur;
+                if (stat(dev_path, &st_cur) != 0 || st_cur.st_ino != watched_ino) break;
+                if (pr <= 0) continue;
                 drain_inotify(ifd, &readers, &zero_since_ms);
                 if (readers <= 0) continue;
                 /* Debounce brief format-probe opens (udev / WirePlumber / ExternalCameraHAL) */
-                usleep(250000);
+                usleep(180000);
                 drain_inotify(ifd, &readers, &zero_since_ms);
                 if (readers <= 0) continue;
             }
@@ -269,6 +272,6 @@ int main(int argc, char **argv) {
         ioctl(vfd, VIDIOC_STREAMOFF, &type);
         for (uint32_t i = 0; i < n_bufs; i++)
             if ((bufs + i)->start && (bufs + i)->start != MAP_FAILED) munmap((bufs + i)->start, (bufs + i)->length);
-        free(bufs); close(vfd); usleep(250000);
+        free(bufs); close(vfd);
     }
 }
