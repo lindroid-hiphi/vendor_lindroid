@@ -25,6 +25,7 @@ public class HardwareService extends Service {
     private CameraSocketServer camera0Server;
     private CameraSocketServer camera1Server;
     private PowerSocketServer powerSocketServer;
+    private GpsSocketServer gpsSocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
@@ -78,6 +79,7 @@ public class HardwareService extends Service {
             camera0Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_BACK, Constants.CAMERA0_SOCKET_PATH);
             camera1Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_FRONT, Constants.CAMERA1_SOCKET_PATH);
             powerSocketServer = new PowerSocketServer();
+            gpsSocketServer = new GpsSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
@@ -85,7 +87,7 @@ public class HardwareService extends Service {
                         .setContentText(getString(R.string.running_notif_message))
                         .setSmallIcon(R.drawable.ic_cute_penguin)
                         .build(),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED | ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED | ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
         return START_NOT_STICKY;
     }
 
@@ -117,6 +119,10 @@ public class HardwareService extends Service {
         if (powerSocketServer != null) {
             powerSocketServer.stopServer();
             powerSocketServer = null;
+        }
+        if (gpsSocketServer != null) {
+            gpsSocketServer.stopServer();
+            gpsSocketServer = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist
