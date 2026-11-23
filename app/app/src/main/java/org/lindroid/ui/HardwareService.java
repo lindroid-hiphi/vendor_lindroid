@@ -26,6 +26,7 @@ public class HardwareService extends Service {
     private CameraSocketServer camera1Server;
     private PowerSocketServer powerSocketServer;
     private GpsSocketServer gpsSocketServer;
+    private VibratorSocketServer vibratorSocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
@@ -80,6 +81,7 @@ public class HardwareService extends Service {
             camera1Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_FRONT, Constants.CAMERA1_SOCKET_PATH);
             powerSocketServer = new PowerSocketServer();
             gpsSocketServer = new GpsSocketServer(this);
+            vibratorSocketServer = new VibratorSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
@@ -123,6 +125,10 @@ public class HardwareService extends Service {
         if (gpsSocketServer != null) {
             gpsSocketServer.stopServer();
             gpsSocketServer = null;
+        }
+        if (vibratorSocketServer != null) {
+            vibratorSocketServer.stopServer();
+            vibratorSocketServer = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist

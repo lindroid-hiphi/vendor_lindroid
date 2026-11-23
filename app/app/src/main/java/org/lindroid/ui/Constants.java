@@ -16,6 +16,7 @@ public class Constants {
     public static final String CAMERA1_SOCKET_PATH = "/data/lindroid/mnt/camera1_socket";
     public static final String POWER_SOCKET_PATH = "/data/lindroid/mnt/power_socket";
     public static final String GPS_SOCKET_PATH = "/data/lindroid/mnt/gps_socket";
+    public static final String VIBRATOR_SOCKET_PATH = "/data/lindroid/mnt/vibrator_socket";
     public static final String NOTIFICATION_CHANNEL_ID = "service";
     public static final int NOTIFICATION_ID = 1;
 
