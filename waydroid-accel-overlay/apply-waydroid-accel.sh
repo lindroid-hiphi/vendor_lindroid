@@ -8,6 +8,7 @@ cp -a "$DIR/var-lib-waydroid/lxc/waydroid/config_nodes" /var/lib/waydroid/lxc/wa
 chmod 0644 /var/lib/waydroid/rootfs/vendor/lib64/hw/vulkan.freedreno.so \
            /var/lib/waydroid/rootfs/vendor/lib64/hw/vulkan.pastel.so \
            /var/lib/waydroid/rootfs/vendor/lib64/hw/gralloc.default.so \
+           /var/lib/waydroid/rootfs/vendor/lib/hw/gralloc.default.so \
            /var/lib/waydroid/rootfs/vendor/build.prop \
            /var/lib/waydroid/rootfs/vendor/waydroid.prop \
            /var/lib/waydroid/rootfs/system/etc/init/init.waydroid.rc \
