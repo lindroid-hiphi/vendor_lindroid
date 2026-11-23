@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission
         android:name="android.permission.VIRTUAL_INPUT_DEVICE"
         tools:ignore="ProtectedPermissions" />
@@ -43,7 +44,7 @@
         <service
             android:name=".HardwareService"
             android:exported="false"
-            android:foregroundServiceType="systemExempted"
+            android:foregroundServiceType="systemExempted|camera"
             tools:ignore="ForegroundServicePermission" />
     </application>
 </manifest>

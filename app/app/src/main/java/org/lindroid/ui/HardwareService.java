@@ -8,6 +8,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.hardware.camera2.CameraCharacteristics;
 import android.os.Handler;
 import android.os.IBinder;
@@ -75,7 +76,8 @@ public class HardwareService extends Service {
                         .setContentTitle(getString(R.string.running_notif_title))
                         .setContentText(getString(R.string.running_notif_message))
                         .setSmallIcon(R.drawable.ic_cute_penguin)
-                        .build());
+                        .build(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED | ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
         return START_NOT_STICKY;
     }
 
