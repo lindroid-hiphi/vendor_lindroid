@@ -1,5 +1,4 @@
 *.tar.zst
-*.deb
 *.so
 lindroid-backup/src/lindroid-camera-bridge
 network-fix/wd_bpf_uid_perm
