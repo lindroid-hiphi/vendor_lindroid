@@ -236,14 +236,19 @@ public class CameraSocketServer {
     private String findCameraId() throws CameraAccessException {
         if (cameraManager == null) return null;
         String fallback = null;
+        String logicalMatch = null;
         for (String id : cameraManager.getCameraIdList()) {
             if (fallback == null) fallback = id;
             CameraCharacteristics chars = cameraManager.getCameraCharacteristics(id);
             Integer facing = chars.get(CameraCharacteristics.LENS_FACING);
             if (facing != null && facing == lensFacing) {
-                return id;
+                if (logicalMatch == null) logicalMatch = id;
+                if (chars.getPhysicalCameraIds().isEmpty()) {
+                    return id;
+                }
             }
         }
+        if (logicalMatch != null) return logicalMatch;
         return lensFacing == CameraCharacteristics.LENS_FACING_BACK ? fallback : null;
     }
 

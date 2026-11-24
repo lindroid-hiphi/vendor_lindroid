@@ -2,3 +2,7 @@ service perspectived /system_ext/bin/perspectived
     class late_start
     user root
     group root system
+
+on property:init.svc.perspectived=running
+    write /sys/fs/cgroup/system_ext/perspectived/pids.max max
+    write /sys/fs/cgroup/pids/system_ext/perspectived/pids.max max

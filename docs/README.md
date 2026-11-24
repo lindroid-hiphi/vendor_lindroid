@@ -1,8 +1,12 @@
-# Lindroid Hardware & System Bridges
+# Lindroid Hardware & System Bridges (`vendor/lindroid`)
 
-- [GPS / GNSS Bridge](gps.md)
-- [Haptics / Vibrator Bridge](vibrator.md)
-- [Wi-Fi Control Bridge](wifi.md)
-- [Bluetooth & Gamepad Input](bluetooth-and-input.md)
-- [Fingerprint / Biometric Bridge](fingerprint.md)
-- [Power, Lifecycle & Key Routing](power-and-lifecycle.md)
+Modular reference documentation for the Android-to-Linux container bridges, GPU acceleration, and SELinux policy:
+
+- [GPS / GNSS Bridge (`gps_socket`)](gps.md) — `LocationManager` -> `/usr/local/bin/lindroid-gps` & `gpsd`
+- [Haptics / Vibrator Bridge (`vibrator_socket`)](vibrator.md) — `VibratorManager` -> `/usr/local/bin/lindroid-vibrate`
+- [Wi-Fi Control Bridge (`wifi_socket`)](wifi.md) — `WifiManager` -> `/usr/local/bin/lindroid-wifi`
+- [Bluetooth Bridge & Gamepad Input (`bluetooth_socket`)](bluetooth-and-input.md) — `IBluetoothManager` -> `/usr/local/bin/lindroid-bt`, `/dev/ttyHS0` `ueventd` rules, & `/dev/input` controller passthrough
+- [Fingerprint / Biometric Bridge (`biometric_socket`)](fingerprint.md) — `BiometricPrompt` -> `/usr/local/bin/lindroid-fprint`, `net.reactivated.Fprint`, & `Priority: 800` `pam-auth-update` profile
+- [Power, Lifecycle & Hardware Key Routing (`power_socket`)](power-and-lifecycle.md) — `systemd-logind` poweroff/reboot, Recents swipe-away confirmation dialog, and Volume/Power key routing
+- [Adreno GPU Acceleration (Turnip + Zink + Xwayland)](graphics-and-gpu.md) — `/etc/environment` setup (`GALLIUM_DRIVER=zink`, `LIBGL_DRI3_DISABLE=1`)
+- [SELinux Policy Architecture (`perspectived` & `lindroid_domain`)](selinux.md) — Enforcing-ready policy split across `system/sepolicy`, `vendor/lindroid`, and device sepolicy

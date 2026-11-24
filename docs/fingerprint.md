@@ -17,3 +17,18 @@ Send one UTF-8 line per request; server replies with a single-line JSON response
 - **Standard Linux `fprintd` D-Bus & PAM (`libpam-fprintd`):**
   - `lindroid-fprintd.service` exposes `net.reactivated.Fprint` (`/net/reactivated/Fprint/Manager` and `/net/reactivated/Fprint/Device/0`) on the container's system D-Bus (`etc/dbus-1/system.d/net.reactivated.Fprint.conf`).
   - With `libpam-fprintd` enabled (`pam-auth-update --enable fprintd`), `sudo`, `polkit`, `fprintd-verify`, and KDE Plasma's lockscreen (`kscreenlocker`) automatically authenticate via the Android fingerprint sensor without re-enrolling prints inside the container.
+
+## Persistent `pam-auth-update` Profile (Survives `apt-get upgrade`)
+To ensure biometric authentication always runs **before** password authentication across `sddm`, `kde`, `sudo`, and `polkit`—and is not overwritten when `libpam-runtime` runs `pam-auth-update --package`—install `/usr/share/pam-configs/fprintd` with `Priority: 800` (higher than `unix` at `256`) and remove duplicate `pam_fprintd.so` lines from `/etc/pam.d/sddm` and `/etc/pam.d/kde`:
+
+```ini
+Name: Fingerprint authentication
+Default: yes
+Priority: 800
+Auth-Type: Primary
+Auth:
+	[success=1 default=ignore]	pam_succeed_if.so use_authtok quiet
+	[success=end default=ignore]	pam_fprintd.so max-tries=1 timeout=10
+```
+
+Then run `pam-auth-update --package` inside the container.
