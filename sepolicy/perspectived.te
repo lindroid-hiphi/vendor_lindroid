@@ -282,3 +282,41 @@ allow perspectived self:bpf map_create;
 allow perspectived self:capability2 checkpoint_restore;
 allow perspectived dmabuf_heap_device_type:chr_file rw_file_perms;
 allow perspectived sysfs_devices_cs_etm:file rw_file_perms;
+
+# Final mount-namespace, udev symlink/setattr, bpf map, and sysfs_type lnk_file rules
+allow perspectived { fuse vm_data_file mnt_product_file mnt_pass_through_file media_userdir_file shell_data_file }:dir { search mounton };
+dontaudit perspectived mnt_vendor_file:dir { search mounton };
+allow perspectived unlabeled:file mounton;
+allow perspectived { proc_kmsg proc_sysrq }:file { getattr mounton };
+allow perspectived { debugfs sysfs }:filesystem mount;
+allow perspectived { fs_bpf cgroup }:filesystem remount;
+allow perspectived kernel:key link;
+allow perspectived proc_cmdline:file r_file_perms;
+allow perspectived self:capability setpcap;
+allow perspectived input_device:dir { add_name remove_name write };
+allow perspectived input_device:lnk_file { create rename unlink getattr };
+allow perspectived device:dir create;
+allow perspectived { video_device gpu_device }:chr_file setattr;
+allow perspectived self:bpf { map_read map_write };
+allow perspectived sysfs_type:lnk_file r_file_perms;
+allow perspectived tmpfs:chr_file lock;
+allow perspectived tmpfs:blk_file { create unlink getattr };
+
+# Final /mnt mounton, kernel keyring, udev symlinks, bpf map_rw, and /dev/tty lock rules
+allow perspectived { fuse vm_data_file mnt_product_file mnt_pass_through_file media_userdir_file shell_data_file }:dir { search mounton };
+dontaudit perspectived mnt_vendor_file:dir { search mounton };
+allow perspectived { unlabeled proc_kmsg proc_sysrq }:file { getattr mounton };
+allow perspectived { fs_bpf cgroup }:filesystem remount;
+allow perspectived { debugfs sysfs }:filesystem mount;
+allow perspectived kernel:key link;
+allow perspectived proc_cmdline:file r_file_perms;
+allow perspectived self:capability setpcap;
+allow perspectived self:bpf { map_read map_write };
+allow perspectived input_device:dir { remove_name rename };
+allow perspectived input_device:lnk_file rename;
+allow perspectived device:dir create;
+allow perspectived { video_device gpu_device }:chr_file setattr;
+allow perspectived sysfs_type:lnk_file read;
+allow perspectived tmpfs:chr_file lock;
+allow perspectived tmpfs:blk_file { create unlink };
+allow perspectived tmpfs:chr_file unlink;
