@@ -267,3 +267,18 @@ allow perspectived self:tcp_socket ioctl;
 allowxperm perspectived { unlabeled tmpfs }:file ioctl { 0x5400-0x54ff 0x6200-0x62ff 0x9400-0x94ff 0x80086601 0x40086602 };
 allowxperm perspectived { self }:tcp_socket ioctl { 0x541b 0x5421 0x8906-0x89ff };
 allowxperm perspectived { self }:udp_socket ioctl { 0x541b 0x5421 0x8906-0x89ff };
+
+# Final boot mounton, remount/unmount, cgroup setattr, devpts ioctl, and vendor dma_heap rules
+allow perspectived { securityfs mnt_user_file media_rw_data_file proc_asound }:dir { search mounton };
+allow perspectived proc_kallsyms:file { getattr mounton };
+allow perspectived { binderfs debugfs devpts configfs sysfs unlabeled }:filesystem { unmount remount };
+allow perspectived devpts:chr_file setattr;
+allowxperm perspectived devpts:chr_file ioctl { 0x4b00-0x4bff 0x5400-0x5411 0x5413-0x54ff };
+allow perspectived { cgroup cgroup_v2 }:dir setattr;
+allow perspectived { cgroup cgroup_v2 }:file setattr;
+allow perspectived input_device:dir r_dir_perms;
+allow perspectived tmpfs:chr_file { create setattr };
+allow perspectived self:bpf map_create;
+allow perspectived self:capability2 checkpoint_restore;
+allow perspectived dmabuf_heap_device_type:chr_file rw_file_perms;
+allow perspectived sysfs_devices_cs_etm:file rw_file_perms;
