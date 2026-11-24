@@ -45,7 +45,7 @@ public class HardwareService extends Service {
             relaunch.putExtra("displayID", displayId);
             relaunch.putExtra("containerName", containerName);
             relaunch.putExtra("show_power_dialog", true);
-            relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
+            relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(relaunch);
         }, 350);
     }

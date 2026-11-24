@@ -53,6 +53,7 @@
         <!-- Display Activity -->
         <activity
             android:name=".DisplayActivity"
+            android:autoRemoveFromRecents="true"
             android:taskAffinity="cover.container"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
             <!-- This activity does not need to be directly launched -->

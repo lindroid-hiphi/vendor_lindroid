@@ -240,12 +240,25 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     }
 
     private void triggerForegroundRenderWake() {
+        if (mSurfaceView == null || mSurfaceView.getHolder().getSurface() == null
+                || !mSurfaceView.getHolder().getSurface().isValid()) {
+            return;
+        }
         nativeSetAppForeground(mDisplayID, false);
         nativeSetAppForeground(mDisplayID, true);
         int cx = mPreviousWidth > 0 ? mPreviousWidth / 2 : 100;
         int cy = mPreviousHeight > 0 ? mPreviousHeight / 2 : 100;
         nativePointerMotionEvent(mDisplayID, Math.max(0, cx - 1), cy);
         nativePointerMotionEvent(mDisplayID, cx, cy);
+        nativeTouchEvent(mDisplayID, 0, MotionEvent.ACTION_DOWN, 0, 0, 0);
+        nativeTouchEvent(mDisplayID, 0, MotionEvent.ACTION_UP, 0, 0, 0);
+    }
+
+    private void scheduleForegroundRenderWake() {
+        if (mDpmsHandler == null) return;
+        mDpmsHandler.removeCallbacks(this::triggerForegroundRenderWake);
+        mDpmsHandler.postDelayed(this::triggerForegroundRenderWake, 180);
+        mDpmsHandler.postDelayed(this::triggerForegroundRenderWake, 480);
     }
 
     @Override
@@ -254,10 +267,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         applyImmersiveSystemBars();
         mDpmsHandler.removeCallbacks(mDpmsOffRunnable);
         nativeSetAppForeground(mDisplayID, true);
-        if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
-                && mSurfaceView.getHolder().getSurface().isValid()) {
-            mDpmsHandler.postDelayed(this::triggerForegroundRenderWake, 220);
-        }
+        scheduleForegroundRenderWake();
     }
 
     @Override
@@ -420,6 +430,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         if (surface != null) {
             resetSurfaceChangeCache();
             nativeSurfaceCreated(mDisplayID, surface);
+            scheduleForegroundRenderWake();
             if (!nativeGetUiRunning() || mPowerTransitionInProgress) {
                 drawLogs();
             }

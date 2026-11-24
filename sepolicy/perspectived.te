@@ -2,6 +2,7 @@
 type perspectived, domain;
 typeattribute perspectived coredomain;
 typeattribute perspectived lindroid_domain;
+typeattribute perspectived bpfdomain;
 type perspectived_exec, exec_type, file_type, system_file_type;
 type sysfs_lindroid, fs_type, sysfs_type;
 
@@ -125,3 +126,111 @@ allow perspectived self:capability { dac_override dac_read_search setuid setgid 
 allow perspectived cgroup:file getattr;
 allow perspectived cgroup_v2:dir { read rmdir setattr };
 allow perspectived cgroup_v2:file { read getattr watch };
+
+# Container /dev, pseudo-fs mounts, userns, and Qt/Plasma JIT
+allow perspectived device:dir { r_dir_perms mounton write };
+allow perspectived device:chr_file { getattr setattr write };
+allow perspectived devpts:dir mounton;
+allow perspectived devpts:chr_file getattr;
+allow perspectived cgroup:dir mounton;
+allow perspectived binderfs:dir mounton;
+allow perspectived labeledfs:filesystem unmount;
+allow perspectived unlabeled:filesystem getattr;
+allow perspectived lindroid_file:sock_file getattr;
+allow perspectived self:netlink_route_socket nlmsg_write;
+allow perspectived self:capability setfcap;
+allow perspectived self:cap_userns { sys_admin setpcap };
+allow perspectived self:process execmem;
+allow perspectived tmpfs:file { execute execmod link };
+allow perspectived tmpfs:sock_file getattr;
+allow perspectived tmpfs:fifo_file unlink;
+allow perspectived shell_data_file:dir create_dir_perms;
+allow perspectived shell_data_file:file create_file_perms;
+allow perspectived same_process_hal_file:file r_file_perms;
+allow perspectived sysfs_type:dir r_dir_perms;
+allow perspectived { sysfs_type -sysfs_uhid -sysfs_pgsize_migration -sysfs_devices_cs_etm -sysfs_usermodehelper -sysfs_leds -sysfs_batteryinfo }:file rw_file_perms;
+allow perspectived sysfs_loop:file r_file_perms;
+allow perspectived sysfs_devices_block:file r_file_perms;
+allow perspectived proc:file r_file_perms;
+allow perspectived proc_filesystems:file r_file_perms;
+allow perspectived proc_tty_drivers:file r_file_perms;
+allow perspectived proc_overcommit_memory:file r_file_perms;
+allow perspectived proc_pressure_cpu:file r_file_perms;
+allow perspectived proc_pressure_io:file r_file_perms;
+allow perspectived usermodehelper:file r_file_perms;
+allow perspectived hwservicemanager_prop:file { read open getattr map };
+set_prop(perspectived, service_sf_present_timestamp_prop)
+binder_call(perspectived, hal_graphics_allocator)
+
+# Final boot, LXC mounton, network, Wayland/PipeWire, and KIO rules
+allow perspectived functionfs:dir mounton;
+allow perspectived proc:dir mounton;
+allow perspectived sysfs:dir mounton;
+allow perspectived selinuxfs:dir mounton;
+allow perspectived device:lnk_file create_file_perms;
+allow perspectived graphics_device:chr_file setattr;
+allow perspectived devpts:chr_file { write open ioctl };
+allow perspectived tmpfs:chr_file { read write open ioctl getattr };
+allow perspectived tmpfs:lnk_file getattr;
+allow perspectived tmpfs:fifo_file create_file_perms;
+allow perspectived tmpfs:sock_file create_file_perms;
+allow perspectived shell_data_file:sock_file create_file_perms;
+allow perspectived shell_data_file:file link;
+allow perspectived lindroid_file:sock_file { read write open getattr };
+allow system_app lindroid_file:sock_file { read write open getattr };
+allow perspectived system_app:unix_stream_socket connectto;
+allow perspectived hwservicemanager:binder call;
+allow perspectived same_process_hal_file:file { execute read open getattr map };
+allow perspectived unlabeled:dir ioctl;
+allow perspectived system_file:dir ioctl;
+allow perspectived proc_net:file rw_file_perms;
+allow perspectived proc_swaps:file r_file_perms;
+allow perspectived self:file ioctl;
+allow perspectived self:fifo_file ioctl;
+allow perspectived self:key { write link };
+allow perspectived self:capability audit_write;
+allow perspectived self:capability2 bpf;
+allow perspectived self:bpf prog_load;
+allow perspectived self:udp_socket create_socket_perms;
+allow perspectived self:netlink_route_socket { nlmsg_read nlmsg_readpriv ioctl };
+allowxperm perspectived self:netlink_route_socket ioctl { 0x8b07 };
+allow perspectived self:netlink_netfilter_socket create_socket_perms_no_ioctl;
+allowxperm perspectived loop_device:blk_file ioctl { 0x4c00 0x4c04 0x4c05 };
+
+# Final ioctl allowxperm & keyring/perfmon rules
+allow perspectived self:key { search setattr };
+allow perspectived self:capability2 perfmon;
+allow perspectived input_device:dir search;
+allowxperm perspectived self:file ioctl { 0x5401 };
+allowxperm perspectived self:fifo_file ioctl { 0x5413 };
+allowxperm perspectived self:udp_socket ioctl { 0x8927 };
+allowxperm perspectived unlabeled:file ioctl { 0x540f 0x9409 };
+allowxperm perspectived unlabeled:dir ioctl { 0x9431 };
+allowxperm perspectived system_file:dir ioctl { 0x9431 };
+allowxperm perspectived tmpfs:file ioctl { 0x6202 };
+
+# Final pseudo-fs mounts, PSI, pid_max, bpf prog_run, QtWebEngine, and dma_heap rules
+allow perspectived cgroup_v2:dir mounton;
+allow perspectived debugfs_tracing_debug:dir mounton;
+allow perspectived fusectlfs:dir mounton;
+allow perspectived fs_bpf:dir mounton;
+allow perspectived pstorefs:dir mounton;
+allow perspectived tmpfs:dir mounton;
+allow perspectived tmpfs:filesystem { mount unmount remount };
+allow perspectived proc:filesystem { mount unmount };
+allow perspectived unlabeled:filesystem { mount unmount };
+allow perspectived self:bpf prog_run;
+allow perspectived self:tcp_socket create_stream_socket_perms;
+allow perspectived port:tcp_socket name_connect;
+allow perspectived self:capability mknod;
+allow perspectived self:cap_userns { sys_chroot sys_ptrace };
+allow perspectived proc_pressure_mem:file rw_file_perms;
+allow perspectived proc_pid_max:file { read open getattr ioctl };
+allowxperm perspectived proc_pid_max:file ioctl { 0x5401 };
+allow perspectived vendor_file:dir { read open ioctl };
+allowxperm perspectived vendor_file:dir ioctl { 0x9431 };
+allow perspectived dmabuf_system_heap_device:chr_file r_file_perms;
+allow perspectived tmpfs:chr_file { map watch watch_reads };
+allow perspectived tmpfs:lnk_file unlink;
+allow perspectived device:dir { add_name remove_name };
+allow perspectived input_device:chr_file setattr;
