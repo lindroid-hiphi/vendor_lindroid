@@ -1,5 +1,13 @@
 package org.lindroid.ui;
 
+import android.content.*;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.inputmethod.*;
+import android.widget.*;
+
 import static org.lindroid.ui.NativeLib.nativeDisplayDestroyed;
 import static org.lindroid.ui.NativeLib.nativeKeyEvent;
 import static org.lindroid.ui.NativeLib.nativePointerButtonEvent;
@@ -64,6 +72,8 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private OnBackPressedCallback backCallback;
     private final ExecutorService teardownExecutor = Executors.newSingleThreadExecutor();
     private SurfaceView mSurfaceView;
+    private EditText mImeInputProxy;
+    private LinearLayout mImeOverlayBar;
     private Handler mDpmsHandler;
     private Runnable mDpmsOffRunnable;
     private volatile boolean mPowerTransitionInProgress = false;
@@ -183,9 +193,9 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             char c = t.charAt(i);
             int[] m = mapKey(c);
             if (m != null) {
-                if (m == 1) nativeKeyEvent(mDisplayID, 42, true);
-                nativeKeyEvent(mDisplayID, m, true); nativeKeyEvent(mDisplayID, m, false);
-                if (m == 1) nativeKeyEvent(mDisplayID, 42, false);
+                if (m[1] == 1) nativeKeyEvent(mDisplayID, 42, true);
+                nativeKeyEvent(mDisplayID, m[0], true); nativeKeyEvent(mDisplayID, m[0], false);
+                if (m[1] == 1) nativeKeyEvent(mDisplayID, 42, false);
             } else {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) {
@@ -203,13 +213,15 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         if (c >= 'A' && c <= 'Z') return new int[]{let[c - 'A'], 1};
         if (c >= '1' && c <= '9') return new int[]{2 + (c - '1'), 0};
         if (c == '0') return new int[]{11, 0};
-        String k = " -
-	=[]\;'`,./", s = " _
-	+{}|:"~<>?";
-        int[] sc = {57,12,28,15,13,26,27,43,39,40,41,51,52,53};
-        int idx = k.indexOf(c); if (idx >= 0) return new int[]{sc[idx], 0};
-        idx = s.indexOf(c); if (idx >= 0) return new int[]{sc[idx], 1};
-        String sh = "!@#$%^&*()"; int idx2 = sh.indexOf(c);
+        char[] k = {' ', '-', '\n', '\t', '=', '[', ']', '\\', ';', '\'', '`', ',', '.', '/'};
+        char[] sh = {' ', '_', '\n', '\t', '+', '{', '}', '|', ':', '"', '~', '<', '>', '?'};
+        int[] sc = {57, 12, 28, 15, 13, 26, 27, 43, 39, 40, 41, 51, 52, 53};
+        for (int i = 0; i < k.length; i++) {
+            if (c == k[i]) return new int[]{sc[i], 0};
+            if (c == sh[i]) return new int[]{sc[i], 1};
+        }
+        String top = "!@#$%^&*()";
+        int idx2 = top.indexOf(c);
         return idx2 >= 0 ? new int[]{2 + idx2, 1} : null;
     }
 
