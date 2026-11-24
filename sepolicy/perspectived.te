@@ -234,3 +234,11 @@ allow perspectived tmpfs:chr_file { map watch watch_reads };
 allow perspectived tmpfs:lnk_file unlink;
 allow perspectived device:dir { add_name remove_name };
 allow perspectived input_device:chr_file setattr;
+
+# Final console devpts, proc_stat, upowerd remount, and SuperTuxKart/Qt socket rules
+allow perspectived devpts:chr_file { watch watch_reads };
+allowxperm perspectived devpts:chr_file ioctl { 0x5401 0x540d 0x5437 0x4b3a 0x4b45 };
+allowxperm perspectived self:udp_socket ioctl { 0x8927 0x8946 };
+allow perspectived node:udp_socket node_bind;
+allow perspectived proc_stat:file r_file_perms;
+allow perspectived { labeledfs proc }:filesystem remount;
