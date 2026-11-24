@@ -30,12 +30,17 @@ public class HardwareService extends Service {
     private WifiSocketServer wifiSocketServer;
     private BluetoothSocketServer bluetoothSocketServer;
     private BiometricSocketServer biometricSocketServer;
+    private VolumeSocketServer volumeSocketServer;
+    private ClipboardSocketServer clipboardSocketServer;
+    private ImeSocketServer imeSocketServer;
+    private SettingsSocketServer settingsSocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
-        if (powerSocketServer != null) {
-            powerSocketServer.setListener(listener);
-        }
+        if (powerSocketServer != null) powerSocketServer.setListener(listener);
+    }
+    public void setImeListener(ImeSocketServer.ImeListener listener) {
+        if (imeSocketServer != null) imeSocketServer.setListener(listener);
     }
 
     public void relaunchDisplayWithPowerDialog(int displayId, String containerName) {
@@ -100,6 +105,10 @@ public class HardwareService extends Service {
             wifiSocketServer = new WifiSocketServer(this);
             bluetoothSocketServer = new BluetoothSocketServer(this);
             biometricSocketServer = new BiometricSocketServer(this);
+            volumeSocketServer = new VolumeSocketServer(this);
+            clipboardSocketServer = new ClipboardSocketServer(this);
+            imeSocketServer = new ImeSocketServer();
+            settingsSocketServer = new SettingsSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)

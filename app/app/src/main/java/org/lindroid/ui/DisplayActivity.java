@@ -105,6 +105,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         ContainerManager.addLogUpdateListener(mContainerName, this::onLogUpdated);
         ContainerManager.startFetchingLogs(mContainerName);
         bindPowerActionListener();
+        bindImeListener();
 
         backCallback = new OnBackPressedCallback(true) {
             @Override
@@ -127,6 +128,114 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
             controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         }
+    }
+
+    private void setupImeOverlay(FrameLayout root) {
+        mImeInputProxy = new EditText(this) {
+            @Override public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+                outAttrs.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
+                outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_ACTION_NONE;
+                return new BaseInputConnection(this, false) {
+                    @Override public boolean commitText(CharSequence t, int pos) { forwardText(t); return true; }
+                    @Override public boolean deleteSurroundingText(int b, int a) {
+                        for (int i = 0; i < b; i++) { nativeKeyEvent(mDisplayID, 14, true); nativeKeyEvent(mDisplayID, 14, false); }
+                        return true;
+                    }
+                    @Override public boolean sendKeyEvent(KeyEvent e) {
+                        int sc = e.getScanCode();
+                        if (sc == 0) {
+                            if (e.getKeyCode() == KeyEvent.KEYCODE_DEL) sc = 14;
+                            else if (e.getKeyCode() == KeyEvent.KEYCODE_ENTER) sc = 28;
+                            else if (e.getKeyCode() == KeyEvent.KEYCODE_TAB) sc = 15;
+                            else if (e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) sc = 1;
+                        }
+                        if (sc > 0) { nativeKeyEvent(mDisplayID, sc, e.getAction() == KeyEvent.ACTION_DOWN); return true; }
+                        return super.sendKeyEvent(e);
+                    }
+                };
+            }
+        };
+        mImeInputProxy.setAlpha(0f);
+        root.addView(mImeInputProxy, new FrameLayout.LayoutParams(1, 1));
+        mImeOverlayBar = new LinearLayout(this);
+        mImeOverlayBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        mImeOverlayBar.setPadding(16, 8, 16, 8);
+        mImeOverlayBar.setVisibility(View.GONE);
+        Button btn = new Button(this);
+        btn.setText("Hide Keyboard");
+        btn.setAllCaps(false);
+        btn.setTextColor(Color.WHITE);
+        btn.setTextSize(12f);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xCC22262E); bg.setCornerRadius(32f); bg.setStroke(2, 0x66FFFFFF);
+        btn.setBackground(bg);
+        btn.setPadding(28, 10, 28, 10);
+        btn.setOnClickListener(v -> setImeVisible(false));
+        mImeOverlayBar.addView(btn);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.END);
+        lp.topMargin = 48;
+        root.addView(mImeOverlayBar, lp);
+    }
+
+    private void forwardText(CharSequence t) {
+        if (t == null) return;
+        for (int i = 0; i < t.length(); i++) {
+            char c = t.charAt(i);
+            int[] m = mapKey(c);
+            if (m != null) {
+                if (m == 1) nativeKeyEvent(mDisplayID, 42, true);
+                nativeKeyEvent(mDisplayID, m, true); nativeKeyEvent(mDisplayID, m, false);
+                if (m == 1) nativeKeyEvent(mDisplayID, 42, false);
+            } else {
+                ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm != null) {
+                    cm.setPrimaryClip(ClipData.newPlainText("IME", String.valueOf(c)));
+                    nativeKeyEvent(mDisplayID, 29, true); nativeKeyEvent(mDisplayID, 47, true);
+                    nativeKeyEvent(mDisplayID, 47, false); nativeKeyEvent(mDisplayID, 29, false);
+                }
+            }
+        }
+    }
+
+    private static int[] mapKey(char c) {
+        int[] let = {30,48,46,32,18,33,34,35,23,36,37,38,50,49,24,25,16,19,31,20,22,47,17,45,21,44};
+        if (c >= 'a' && c <= 'z') return new int[]{let[c - 'a'], 0};
+        if (c >= 'A' && c <= 'Z') return new int[]{let[c - 'A'], 1};
+        if (c >= '1' && c <= '9') return new int[]{2 + (c - '1'), 0};
+        if (c == '0') return new int[]{11, 0};
+        String k = " -
+	=[]\;'`,./", s = " _
+	+{}|:"~<>?";
+        int[] sc = {57,12,28,15,13,26,27,43,39,40,41,51,52,53};
+        int idx = k.indexOf(c); if (idx >= 0) return new int[]{sc[idx], 0};
+        idx = s.indexOf(c); if (idx >= 0) return new int[]{sc[idx], 1};
+        String sh = "!@#$%^&*()"; int idx2 = sh.indexOf(c);
+        return idx2 >= 0 ? new int[]{2 + idx2, 1} : null;
+    }
+
+    private void setImeVisible(boolean show) {
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm == null || mImeInputProxy == null) return;
+        if (show) {
+            mImeInputProxy.setVisibility(View.VISIBLE); mImeInputProxy.requestFocus();
+            imm.showSoftInput(mImeInputProxy, InputMethodManager.SHOW_FORCED);
+            if (mImeOverlayBar != null) mImeOverlayBar.setVisibility(View.VISIBLE);
+        } else {
+            imm.hideSoftInputFromWindow(mImeInputProxy.getWindowToken(), 0);
+            mImeInputProxy.clearFocus();
+            if (mImeOverlayBar != null) mImeOverlayBar.setVisibility(View.GONE);
+            applyImmersiveSystemBars();
+        }
+    }
+
+    private void bindImeListener() {
+        HardwareService svc = HardwareService.getInstance();
+        if (svc != null) svc.setImeListener(cmd -> {
+            if ("SHOW".equals(cmd)) setImeVisible(true);
+            else if ("HIDE".equals(cmd)) setImeVisible(false);
+            else if ("TOGGLE".equals(cmd)) setImeVisible(mImeOverlayBar == null || mImeOverlayBar.getVisibility() != View.VISIBLE);
+        });
+        else mDpmsHandler.postDelayed(this::bindImeListener, 300);
     }
 
     private void bindPowerActionListener() {
@@ -402,25 +511,15 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_POWER) {
-            return super.onKeyDown(keyCode, event);
-        }
+        if (keyCode == KeyEvent.KEYCODE_POWER || isVolumeKey(keyCode)) return super.onKeyDown(keyCode, event);
         nativeKeyEvent(mDisplayID, event.getScanCode(), true);
-        if (isVolumeKey(keyCode)) {
-            return true;
-        }
         return super.onKeyDown(keyCode, event);
     }
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_POWER) {
-            return super.onKeyUp(keyCode, event);
-        }
+        if (keyCode == KeyEvent.KEYCODE_POWER || isVolumeKey(keyCode)) return super.onKeyUp(keyCode, event);
         nativeKeyEvent(mDisplayID, event.getScanCode(), false);
-        if (isVolumeKey(keyCode)) {
-            return true;
-        }
         return super.onKeyUp(keyCode, event);
     }
 
