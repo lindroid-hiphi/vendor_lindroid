@@ -109,27 +109,16 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         backCallback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (mDisplayID == 0 && mContainerName != null && ContainerManager.isRunning(mContainerName)) {
-                    MaterialAlertDialogBuilder builder =
-                            new MaterialAlertDialogBuilder(DisplayActivity.this);
-                    builder.setTitle(R.string.stop_title);
-                    builder.setMessage(R.string.stop_message);
-                    builder.setPositiveButton(R.string.yes, (dialog, which) -> performFullShutdown());
-                    builder.setNeutralButton(R.string.reboot, (dialog, which) -> performInWindowReboot());
-                    builder.setNegativeButton(R.string.no, (dialog, which) -> {
-                        backCallback.setEnabled(false);
-                        getOnBackPressedDispatcher().onBackPressed();
-                        backCallback.setEnabled(true);
-                    });
-                    builder.show();
-                } else {
-                    backCallback.setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
-                    backCallback.setEnabled(true);
-                }
+                // Back button intentionally disabled; swipe away from Recents to show power dialog
             }
         };
         getOnBackPressedDispatcher().addCallback(this, backCallback);
+        if (mDisplayID == 0 && getIntent() != null && getIntent().getBooleanExtra("show_power_dialog", false)) {
+            getIntent().removeExtra("show_power_dialog");
+            if (mDpmsHandler != null) {
+                mDpmsHandler.postDelayed(this::showPowerActionDialog, 150);
+            }
+        }
     }
 
     private void applyImmersiveSystemBars() {
@@ -292,11 +281,37 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         if (isFinishing()) {
             nativeDisplayDestroyed(mDisplayID);
             nativeStopInputDevice(mDisplayID);
+            if (mDisplayID == 0 && !mPowerTransitionInProgress && mContainerName != null
+                    && ContainerManager.isRunning(mContainerName) && HardwareService.getInstance() != null) {
+                HardwareService.getInstance().relaunchDisplayWithPowerDialog(mDisplayID, mContainerName);
+            }
             if (ContainerManager.isAtLeastOneRunning() == null && HardwareService.getInstance() != null)
                 stopService(new Intent(this, HardwareService.class));
         }
         ContainerManager.stopFetchingLogs(mContainerName);
         ContainerManager.removeLogUpdateListener(mContainerName, this::onLogUpdated);
+    }
+
+    private void showPowerActionDialog() {
+        if (mDisplayID != 0 || isFinishing() || isDestroyed() || mPowerTransitionInProgress) return;
+        new MaterialAlertDialogBuilder(DisplayActivity.this)
+                .setTitle(R.string.stop_title)
+                .setMessage(R.string.stop_message)
+                .setCancelable(false)
+                .setPositiveButton(R.string.yes, (dialog, which) -> performFullShutdown())
+                .setNeutralButton(R.string.reboot, (dialog, which) -> performInWindowReboot())
+                .setNegativeButton(R.string.no, (dialog, which) -> dialog.dismiss())
+                .show();
+    }
+
+    @Override
+    protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (mDisplayID == 0 && intent.getBooleanExtra("show_power_dialog", false)) {
+            intent.removeExtra("show_power_dialog");
+            showPowerActionDialog();
+        }
     }
 
     @Override

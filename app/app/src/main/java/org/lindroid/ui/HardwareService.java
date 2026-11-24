@@ -28,12 +28,25 @@ public class HardwareService extends Service {
     private GpsSocketServer gpsSocketServer;
     private VibratorSocketServer vibratorSocketServer;
     private WifiSocketServer wifiSocketServer;
+    private BluetoothSocketServer bluetoothSocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
         if (powerSocketServer != null) {
             powerSocketServer.setListener(listener);
         }
+    }
+
+    public void relaunchDisplayWithPowerDialog(int displayId, String containerName) {
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+            if (!ContainerManager.isRunning(containerName)) return;
+            Intent relaunch = new Intent(this, DisplayActivity.class);
+            relaunch.putExtra("displayID", displayId);
+            relaunch.putExtra("containerName", containerName);
+            relaunch.putExtra("show_power_dialog", true);
+            relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NEW_DOCUMENT);
+            startActivity(relaunch);
+        }, 350);
     }
 
     public static HardwareService getInstance() {
@@ -84,6 +97,7 @@ public class HardwareService extends Service {
             gpsSocketServer = new GpsSocketServer(this);
             vibratorSocketServer = new VibratorSocketServer(this);
             wifiSocketServer = new WifiSocketServer(this);
+            bluetoothSocketServer = new BluetoothSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
@@ -135,6 +149,10 @@ public class HardwareService extends Service {
         if (wifiSocketServer != null) {
             wifiSocketServer.stopServer();
             wifiSocketServer = null;
+        }
+        if (bluetoothSocketServer != null) {
+            bluetoothSocketServer.stopServer();
+            bluetoothSocketServer = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist
