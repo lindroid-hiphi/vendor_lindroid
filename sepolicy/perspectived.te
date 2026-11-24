@@ -1,6 +1,7 @@
 # perspectived
 type perspectived, domain;
 typeattribute perspectived coredomain;
+typeattribute perspectived lindroid_domain;
 type perspectived_exec, exec_type, file_type, system_file_type;
 type sysfs_lindroid, fs_type, sysfs_type;
 
@@ -89,3 +90,38 @@ allow perspectived cgroup:dir create;
 # Allow opening and reading mount namespaces (nsfs)
 allow perspectived unlabeled:file { read open };
 
+
+# Loopback ext4 image (/data/lindroid/lxc.img) & mount setup
+allow kernel perspectived:fd use;
+allow kernel lindroid_file:file rw_file_perms;
+allow perspectived lindroid_file:dir mounton;
+allow perspectived loop_control_device:chr_file rw_file_perms;
+allow perspectived block_device:dir search;
+allow perspectived loop_device:blk_file rw_file_perms;
+allow perspectived labeledfs:filesystem mount;
+allow perspectived kernel:process setsched;
+
+# Container ext4/overlayfs rootfs (unlabeled files/dirs/symlinks)
+allow perspectived unlabeled:dir { create_dir_perms mounton };
+allow perspectived unlabeled:file { create_file_perms execute execute_no_trans lock map };
+allow perspectived unlabeled:lnk_file create_file_perms;
+
+# Graphics, Composer, Camera, Input & Property/Netlink sockets inside container
+allow perspectived gpu_device:chr_file { rw_file_perms map };
+allow perspectived graphics_device:chr_file rw_file_perms;
+allow perspectived video_device:chr_file rw_file_perms;
+allow perspectived input_device:chr_file rw_file_perms;
+allow perspectived hal_graphics_allocator:fd use;
+allow perspectived lindroid_composer_service:service_manager find;
+allow perspectived hal_graphics_allocator_service:service_manager find;
+allow perspectived hal_graphics_mapper_hwservice:hwservice_manager find;
+allow perspectived hal_graphics_allocator_hwservice:hwservice_manager find;
+allow perspectived system_app:binder { call transfer };
+allow perspectived init:unix_stream_socket connectto;
+allow perspectived self:netlink_route_socket create_socket_perms_no_ioctl;
+allow perspectived self:netlink_audit_socket { create_socket_perms_no_ioctl nlmsg_relay };
+allow perspectived self:netlink_kobject_uevent_socket { getattr getopt write };
+allow perspectived self:capability { dac_override dac_read_search setuid setgid sys_ptrace };
+allow perspectived cgroup:file getattr;
+allow perspectived cgroup_v2:dir { read rmdir setattr };
+allow perspectived cgroup_v2:file { read getattr watch };
