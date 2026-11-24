@@ -242,3 +242,28 @@ allowxperm perspectived self:udp_socket ioctl { 0x8927 0x8946 };
 allow perspectived node:udp_socket node_bind;
 allow perspectived proc_stat:file r_file_perms;
 allow perspectived { labeledfs proc }:filesystem remount;
+
+# Comprehensive cross-platform dev, emulation, VPN, and nested container support
+allow perspectived { binfmt_miscfs mqueue fuse fuseblk fusectlfs cgroup_v2 }:filesystem { mount unmount remount getattr };
+allow perspectived { binfmt_miscfs mqueue fuse fuseblk }:dir create_dir_perms;
+allow perspectived { binfmt_miscfs mqueue fuse fuseblk }:file { create_file_perms execute execute_no_trans lock map };
+allow perspectived { binfmt_miscfs mqueue fuse fuseblk }:lnk_file create_file_perms;
+allow perspectived overlayfs_file:dir create_dir_perms;
+allow perspectived overlayfs_file:file { create_file_perms execute execute_no_trans lock map };
+allow perspectived overlayfs_file:lnk_file create_file_perms;
+
+allow perspectived { fuse_device tun_device uhid_device serial_device usb_device }:chr_file { rw_file_perms map };
+allow perspectived self:process { ptrace execstack execheap setrlimit setpgid setsched getsched sigchld sigkill sigstop signull signal };
+allow perspectived self:perf_event { open cpu kernel tracepoint read write };
+allow perspectived self:capability { chown fowner fsetid kill net_bind_service net_raw sys_chroot sys_nice sys_resource sys_time ipc_lock };
+allow perspectived self:cap_userns { chown dac_override dac_read_search fowner fsetid kill setgid setuid setpcap net_bind_service net_raw sys_chroot sys_admin sys_ptrace mknod };
+allow perspectived self:rawip_socket create_socket_perms;
+allow perspectived self:packet_socket create_socket_perms_no_ioctl;
+allow perspectived self:netlink_xfrm_socket create_socket_perms_no_ioctl;
+allow perspectived self:netlink_generic_socket create_socket_perms_no_ioctl;
+
+allow perspectived { unlabeled tmpfs }:file { execute_no_trans ioctl };
+allow perspectived self:tcp_socket ioctl;
+allowxperm perspectived { unlabeled tmpfs }:file ioctl { 0x5400-0x54ff 0x6200-0x62ff 0x9400-0x94ff 0x80086601 0x40086602 };
+allowxperm perspectived { self }:tcp_socket ioctl { 0x541b 0x5421 0x8906-0x89ff };
+allowxperm perspectived { self }:udp_socket ioctl { 0x541b 0x5421 0x8906-0x89ff };
