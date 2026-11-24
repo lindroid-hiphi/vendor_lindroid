@@ -384,15 +384,33 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         return true;
     }
 
+    private static boolean isVolumeKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_VOLUME_UP
+                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
+                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE;
+    }
+
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_POWER) {
+            return super.onKeyDown(keyCode, event);
+        }
         nativeKeyEvent(mDisplayID, event.getScanCode(), true);
+        if (isVolumeKey(keyCode)) {
+            return true;
+        }
         return super.onKeyDown(keyCode, event);
     }
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_POWER) {
+            return super.onKeyUp(keyCode, event);
+        }
         nativeKeyEvent(mDisplayID, event.getScanCode(), false);
+        if (isVolumeKey(keyCode)) {
+            return true;
+        }
         return super.onKeyUp(keyCode, event);
     }
 
