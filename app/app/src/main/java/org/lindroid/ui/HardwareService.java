@@ -29,6 +29,7 @@ public class HardwareService extends Service {
     private VibratorSocketServer vibratorSocketServer;
     private WifiSocketServer wifiSocketServer;
     private BluetoothSocketServer bluetoothSocketServer;
+    private BiometricSocketServer biometricSocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
@@ -98,6 +99,7 @@ public class HardwareService extends Service {
             vibratorSocketServer = new VibratorSocketServer(this);
             wifiSocketServer = new WifiSocketServer(this);
             bluetoothSocketServer = new BluetoothSocketServer(this);
+            biometricSocketServer = new BiometricSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
@@ -153,6 +155,10 @@ public class HardwareService extends Service {
         if (bluetoothSocketServer != null) {
             bluetoothSocketServer.stopServer();
             bluetoothSocketServer = null;
+        }
+        if (biometricSocketServer != null) {
+            biometricSocketServer.stopServer();
+            biometricSocketServer = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist

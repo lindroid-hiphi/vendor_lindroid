@@ -19,6 +19,7 @@ public class Constants {
     public static final String VIBRATOR_SOCKET_PATH = "/data/lindroid/mnt/vibrator_socket";
     public static final String WIFI_SOCKET_PATH = "/data/lindroid/mnt/wifi_socket";
     public static final String BLUETOOTH_SOCKET_PATH = "/data/lindroid/mnt/bluetooth_socket";
+    public static final String BIOMETRIC_SOCKET_PATH = "/data/lindroid/mnt/biometric_socket";
     public static final String NOTIFICATION_CHANNEL_ID = "service";
     public static final int NOTIFICATION_ID = 1;
 

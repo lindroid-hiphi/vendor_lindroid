@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+import json
+import socket
+import sys
+
+cmd = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else "status"
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(35.0)
+s.connect("/lindroid/biometric_socket")
+s.sendall((cmd + "\n").encode("utf-8"))
+data = b""
+while not data.endswith(b"\n"):
+    chunk = s.recv(4096)
+    if not chunk:
+        break
+    data += chunk
+s.close()
+
+raw = data.decode("utf-8", "replace").strip()
+try:
+    parsed = json.loads(raw)
+    print(json.dumps(parsed, indent=2))
+    sys.exit(0 if parsed.get("ok") else 1)
+except Exception:
+    print(raw)
+    sys.exit(1)
