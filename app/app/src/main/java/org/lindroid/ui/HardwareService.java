@@ -39,6 +39,16 @@ public class HardwareService extends Service {
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
         if (powerSocketServer != null) powerSocketServer.setListener(listener);
     }
+    public void notifyAppForegrounded() {
+        if (camera0Server != null) camera0Server.onAppForegrounded();
+        if (camera1Server != null) camera1Server.onAppForegrounded();
+        if (clipboardSocketServer != null) clipboardSocketServer.onAppForegrounded();
+    }
+
+    public void notifyImeHidden() {
+        if (imeSocketServer != null) imeSocketServer.notifyHidden();
+    }
+
     public void setImeListener(ImeSocketServer.ImeListener listener) {
         if (imeSocketServer != null) imeSocketServer.setListener(listener);
     }

@@ -31,6 +31,18 @@ public class ClipboardSocketServer {
             }
         });
         exec.execute(this::listenLoop);
+        exec.execute(this::pollClipLoop);
+    }
+
+    private void pollClipLoop() {
+        while (running) {
+            try {
+                Thread.sleep(700);
+                main.post(this::onClipChanged);
+            } catch (InterruptedException e) {
+                break;
+            }
+        }
     }
 
     private void listenLoop() {
@@ -93,6 +105,10 @@ public class ClipboardSocketServer {
             }
         } catch (Exception ignored) {
         } finally { clients.remove(c); try { c.close(); } catch (IOException ignored) {} }
+    }
+
+    public void onAppForegrounded() {
+        main.post(this::onClipChanged);
     }
 
     public void stopServer() {

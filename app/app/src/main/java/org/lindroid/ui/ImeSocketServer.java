@@ -5,6 +5,8 @@ import android.os.*;
 import android.system.*;
 import android.util.Log;
 import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.concurrent.*;
 
 public class ImeSocketServer {
@@ -12,6 +14,7 @@ public class ImeSocketServer {
     private static final String TAG = "ImeSocketServer";
     private final ExecutorService exec = Executors.newCachedThreadPool();
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final List<LocalSocket> clients = new CopyOnWriteArrayList<>();
     private LocalServerSocket server;
     private volatile boolean running = false;
     private volatile ImeListener listener;
@@ -38,6 +41,7 @@ public class ImeSocketServer {
     }
 
     private void handleClient(LocalSocket c) {
+        clients.add(c);
         try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -48,11 +52,32 @@ public class ImeSocketServer {
                 }
             }
         } catch (IOException ignored) {
-        } finally { try { c.close(); } catch (IOException ignored) {} }
+        } finally {
+            clients.remove(c);
+            try { c.close(); } catch (IOException ignored) {}
+        }
+    }
+
+    public void notifyHidden() {
+        new Thread(() -> {
+            byte[] payload = "HIDDEN\n".getBytes(StandardCharsets.UTF_8);
+            for (LocalSocket c : clients) {
+                try {
+                    c.getOutputStream().write(payload);
+                    c.getOutputStream().flush();
+                } catch (IOException e) {
+                    clients.remove(c);
+                }
+            }
+        }).start();
     }
 
     public void stopServer() {
         running = false;
+        for (LocalSocket c : clients) {
+            try { c.close(); } catch (IOException ignored) {}
+        }
+        clients.clear();
         exec.shutdownNow();
         if (server != null) { try { server.close(); } catch (IOException ignored) {} }
     }

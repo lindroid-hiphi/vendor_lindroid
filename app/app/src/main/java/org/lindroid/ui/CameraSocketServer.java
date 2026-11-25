@@ -519,6 +519,14 @@ public class CameraSocketServer {
         Log.i(TAG, "Closed camera on " + socketPath);
     }
 
+    public synchronized void onAppForegrounded() {
+        if (!clients.isEmpty()) {
+            Log.i(TAG, "App foregrounded; refreshing active camera stream");
+            closeCameraLocked();
+            lifecycleHandler.postDelayed(this::updateCameraState, 250);
+        }
+    }
+
     public void stopServer() {
         isRunning = false;
         for (LocalSocket client : clients) {

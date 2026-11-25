@@ -92,9 +92,14 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         if (HardwareService.getInstance() == null) {
             startForegroundService(new Intent(this, HardwareService.class));
         }
+        FrameLayout root = new FrameLayout(this);
         mSurfaceView = new SurfaceView(this);
-        setContentView(mSurfaceView);
+        root.addView(mSurfaceView, new FrameLayout.LayoutParams(-1, -1));
+        setupImeOverlay(root);
+        setContentView(root);
         applyImmersiveSystemBars();
+        HardwareService svcFg = HardwareService.getInstance();
+        if (svcFg != null) svcFg.notifyAppForegrounded();
 
         Log.d(TAG, "Starting container: " + containerName + " on display: " + displayID);
         mDisplayID = displayID;
@@ -226,17 +231,42 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     }
 
     private void setImeVisible(boolean show) {
+        if (mImeInputProxy == null) return;
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm == null || mImeInputProxy == null) return;
         if (show) {
-            mImeInputProxy.setVisibility(View.VISIBLE); mImeInputProxy.requestFocus();
-            imm.showSoftInput(mImeInputProxy, InputMethodManager.SHOW_FORCED);
+            mImeInputProxy.setVisibility(View.VISIBLE);
+            mImeInputProxy.setFocusable(true);
+            mImeInputProxy.setFocusableInTouchMode(true);
+            mImeInputProxy.requestFocus();
             if (mImeOverlayBar != null) mImeOverlayBar.setVisibility(View.VISIBLE);
+            mImeInputProxy.post(() -> {
+                if (mImeInputProxy.getWindowInsetsController() != null) {
+                    mImeInputProxy.getWindowInsetsController().show(android.view.WindowInsets.Type.ime());
+                } else if (imm != null) {
+                    imm.showSoftInput(mImeInputProxy, InputMethodManager.SHOW_IMPLICIT);
+                }
+            });
         } else {
-            imm.hideSoftInputFromWindow(mImeInputProxy.getWindowToken(), 0);
+            if (mImeInputProxy.getWindowInsetsController() != null) {
+                mImeInputProxy.getWindowInsetsController().hide(android.view.WindowInsets.Type.ime());
+            } else if (imm != null) {
+                imm.hideSoftInputFromWindow(mImeInputProxy.getWindowToken(), 0);
+            }
             mImeInputProxy.clearFocus();
             if (mImeOverlayBar != null) mImeOverlayBar.setVisibility(View.GONE);
+            HardwareService svcHide = HardwareService.getInstance();
+            if (svcHide != null) svcHide.notifyImeHidden();
             applyImmersiveSystemBars();
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) {
+            applyImmersiveSystemBars();
+            HardwareService svc = HardwareService.getInstance();
+            if (svc != null) svc.notifyAppForegrounded();
         }
     }
 
@@ -269,22 +299,26 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private void performFullShutdown() {
         if (mPowerTransitionInProgress) return;
         mPowerTransitionInProgress = true;
-        teardownExecutor.execute(() -> {
+        nativeDisplayDestroyed(mDisplayID);
+        nativeStopInputDevice(mDisplayID);
+        new Thread(() -> {
             try {
-                stopService(new Intent(DisplayActivity.this, HardwareService.class));
-                if (mContainerName != null) {
-                    ContainerManager.stop(mContainerName);
+                String target = mContainerName != null ? mContainerName : ContainerManager.isAtLeastOneRunning();
+                if (target != null) {
+                    ContainerManager.stop(target);
                 }
+                stopService(new Intent(DisplayActivity.this, HardwareService.class));
             } catch (Exception e) {
                 Log.e(TAG, "Failure stopping container", e);
             } finally {
                 runOnUiThread(() -> {
-                    nativeDisplayDestroyed(mDisplayID);
-                    nativeStopInputDevice(mDisplayID);
                     finishAndRemoveTask();
+                    finishAffinity();
                 });
+                try { Thread.sleep(250); } catch (InterruptedException ignored) {}
+                System.exit(0);
             }
-        });
+        }, "LindroidShutdown").start();
     }
 
     private void performInWindowReboot() {
@@ -502,15 +536,27 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                     (int) (tilt * Math.cos(orientation) * 90), (int) (tilt * Math.sin(orientation) * 90));
             return true;
         }
+        int masked = motionEvent.getActionMasked();
+        int actionIdx = motionEvent.getActionIndex();
         int pointerCount = motionEvent.getPointerCount();
         for (int i = 0; i < pointerCount; i++) {
             int pointerId = motionEvent.getPointerId(i);
-            int action = motionEvent.getActionMasked();
             int x = (int) motionEvent.getX(i);
             int y = (int) motionEvent.getY(i);
-            int pressure = (int) motionEvent.getPressure(i);
-            if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP)
-                nativeTouchEvent(mDisplayID, pointerId, action, pressure, x, y);
+            int pressure = Math.max(1, (int) (motionEvent.getPressure(i) * 255));
+            if (masked == MotionEvent.ACTION_DOWN || masked == MotionEvent.ACTION_POINTER_DOWN) {
+                if (i == actionIdx) {
+                    nativeTouchEvent(mDisplayID, pointerId, MotionEvent.ACTION_DOWN, pressure, x, y);
+                }
+            } else if (masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_POINTER_UP) {
+                if (i == actionIdx) {
+                    nativeTouchEvent(mDisplayID, pointerId, MotionEvent.ACTION_UP, 0, x, y);
+                }
+            } else if (masked == MotionEvent.ACTION_CANCEL) {
+                nativeTouchEvent(mDisplayID, pointerId, MotionEvent.ACTION_UP, 0, x, y);
+            } else if (masked == MotionEvent.ACTION_MOVE) {
+                nativeTouchEvent(mDisplayID, pointerId, MotionEvent.ACTION_MOVE, pressure, x, y);
+            }
         }
         return true;
     }
@@ -613,8 +659,11 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         nativeDisplayDestroyed(mDisplayID);
         nativeStopInputDevice(mDisplayID);
         resetSurfaceChangeCache();
+        FrameLayout root = new FrameLayout(this);
         mSurfaceView = new SurfaceView(this);
-        setContentView(mSurfaceView);
+        root.addView(mSurfaceView, new FrameLayout.LayoutParams(-1, -1));
+        setupImeOverlay(root);
+        setContentView(root);
         applyImmersiveSystemBars();
         mSurfaceView.setOnTouchListener(this);
         mSurfaceView.setOnHoverListener(this);
