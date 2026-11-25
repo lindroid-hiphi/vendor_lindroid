@@ -99,7 +99,13 @@ public class ClipboardSocketServer {
                     String txt = new String(Base64.decode(line.substring(4).trim(), Base64.DEFAULT), StandardCharsets.UTF_8);
                     if (!txt.equals(lastText) && cm != null) {
                         lastText = txt;
-                        main.post(() -> cm.setPrimaryClip(ClipData.newPlainText("Lindroid", txt)));
+                        main.post(() -> {
+                            ClipData clip = ClipData.newPlainText("Lindroid", txt);
+                            PersistableBundle extras = new PersistableBundle();
+                            extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+                            clip.getDescription().setExtras(extras);
+                            cm.setPrimaryClip(clip);
+                        });
                     }
                 }
             }
