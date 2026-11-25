@@ -56,7 +56,7 @@ public class HardwareService extends Service {
     public void relaunchDisplayWithPowerDialog(int displayId, String containerName) {
         new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
             if (!ContainerManager.isRunning(containerName)) return;
-            Intent relaunch = new Intent(this, DisplayActivity.class);
+            Intent relaunch = new Intent(this, PowerDialogActivity.class);
             relaunch.putExtra("displayID", displayId);
             relaunch.putExtra("containerName", containerName);
             relaunch.putExtra("show_power_dialog", true);
