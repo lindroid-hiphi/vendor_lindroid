@@ -190,6 +190,13 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.END);
         lp.topMargin = 48;
         root.addView(mImeOverlayBar, lp);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (!insets.isVisible(android.view.WindowInsets.Type.ime())
+                    && mImeOverlayBar != null && mImeOverlayBar.getVisibility() == View.VISIBLE) {
+                setImeVisible(false);
+            }
+            return v.onApplyWindowInsets(insets);
+        });
     }
 
     private void forwardText(CharSequence t) {
