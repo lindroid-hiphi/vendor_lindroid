@@ -397,7 +397,7 @@ int main(int argc, char **argv) {
                 int pr = poll(pfds, 2, 100);
                 if (pr < 0) break;
                 if (pfds[1].revents & POLLIN) drain_inotify(ifd, &readers, &zero_since_ms);
-                if (readers <= 0 && zero_since_ms > 0 && (now_ms() - zero_since_ms >= 150ULL)) break;
+                if (readers <= 0 && zero_since_ms > 0 && (now_ms() - zero_since_ms >= 1200ULL)) break;
                 if (pfds[0].revents & (POLLERR | POLLHUP)) break;
                 if (!(pfds[0].revents & POLLIN)) continue;
 
@@ -411,7 +411,7 @@ int main(int argc, char **argv) {
                     i420_cap = hdr.payload_len;
                 }
                 if (read_exact(sfd, i420_buf, hdr.payload_len) < 0) break;
-                int min_warmup = strstr(sock_path, "camera0") ? 24 : 6;
+                int min_warmup = strstr(sock_path, "camera0") ? 6 : 4;
                 if (warmup_skip++ < min_warmup) continue;
 
                 if (hdr.width != cur_w || hdr.height != cur_h) {
