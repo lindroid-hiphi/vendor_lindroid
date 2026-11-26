@@ -332,7 +332,7 @@ public class CameraSocketServer {
                 Log.i(TAG, "Opening camera " + camId + " at " + activeWidth + "x" + activeHeight + " fps=" + fpsRange);
 
                 cameraActive = true;
-                warmupFramesRemaining = (lensFacing == CameraCharacteristics.LENS_FACING_BACK) ? 10 : 3;
+                warmupFramesRemaining = (lensFacing == CameraCharacteristics.LENS_FACING_BACK) ? 24 : 5;
                 cameraThread = new HandlerThread("LindroidCam-" + lensFacing);
                 cameraThread.start();
                 cameraHandler = new Handler(cameraThread.getLooper());
