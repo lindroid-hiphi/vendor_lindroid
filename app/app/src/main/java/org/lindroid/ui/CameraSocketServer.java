@@ -51,6 +51,7 @@ public class CameraSocketServer {
     private static final int DEFAULT_MAX_HEIGHT = 1080;
     private static final int CHUNK_SIZE = 65536;
 
+    private final Context appContext;
     private final CameraManager cameraManager;
     private final int lensFacing;
     private final String socketPath;
@@ -69,6 +70,7 @@ public class CameraSocketServer {
     private final Runnable delayedCloseRunnable = this::closeCameraLocked;
     private volatile boolean isRunning = false;
     private volatile boolean cameraActive = false;
+    private volatile int warmupFramesRemaining = 0;
 
     private volatile int requestedWidth = 0;
     private volatile int requestedHeight = 0;
@@ -77,7 +79,8 @@ public class CameraSocketServer {
     private volatile int activeHeight = 0;
 
     public CameraSocketServer(Context context, int lensFacing, String socketPath) {
-        this.cameraManager = (CameraManager) context.getSystemService(Context.CAMERA_SERVICE);
+        this.appContext = context.getApplicationContext();
+        this.cameraManager = (CameraManager) appContext.getSystemService(Context.CAMERA_SERVICE);
         this.lensFacing = lensFacing;
         this.socketPath = socketPath;
 
@@ -329,6 +332,7 @@ public class CameraSocketServer {
                 Log.i(TAG, "Opening camera " + camId + " at " + activeWidth + "x" + activeHeight + " fps=" + fpsRange);
 
                 cameraActive = true;
+                warmupFramesRemaining = (lensFacing == CameraCharacteristics.LENS_FACING_BACK) ? 10 : 3;
                 cameraThread = new HandlerThread("LindroidCam-" + lensFacing);
                 cameraThread.start();
                 cameraHandler = new Handler(cameraThread.getLooper());
@@ -415,8 +419,13 @@ public class CameraSocketServer {
             image = reader.acquireLatestImage();
             if (image == null || clients.isEmpty()) return;
 
+            if (warmupFramesRemaining > 0) {
+                warmupFramesRemaining--;
+                return;
+            }
             int w = image.getWidth();
             int h = image.getHeight();
+            int rotDeg = getCameraRotationDegrees();
             int ySize = w * h;
             int uvSize = ySize / 4;
             int payloadLen = ySize + uvSize * 2;
@@ -429,9 +438,22 @@ public class CameraSocketServer {
             hdr.putInt(payloadLen);
 
             Image.Plane[] planes = image.getPlanes();
-            copyPlane(planes[0], w, h, frame, 16);
-            copyPlane(planes[1], w / 2, h / 2, frame, 16 + ySize);
-            copyPlane(planes[2], w / 2, h / 2, frame, 16 + ySize + uvSize);
+            if (rotDeg == 0) {
+                copyPlane(planes[0], w, h, frame, 16);
+                copyPlane(planes[1], w / 2, h / 2, frame, 16 + ySize);
+                copyPlane(planes[2], w / 2, h / 2, frame, 16 + ySize + uvSize);
+            } else if (rotDeg == 180) {
+                copyPlaneRotate180(planes[0], w, h, frame, 16);
+                copyPlaneRotate180(planes[1], w / 2, h / 2, frame, 16 + ySize);
+                copyPlaneRotate180(planes[2], w / 2, h / 2, frame, 16 + ySize + uvSize);
+            } else {
+                int scaledH = h;
+                int scaledW = Math.max(4, (h * h / w) & ~3);
+                int xOff = ((w - scaledW) / 2) & ~3;
+                copyPlanePillarbox(planes[0], w, h, scaledW, scaledH, xOff, frame, 16, (byte) 16, rotDeg == 90);
+                copyPlanePillarbox(planes[1], w / 2, h / 2, scaledW / 2, scaledH / 2, xOff / 2, frame, 16 + ySize, (byte) 128, rotDeg == 90);
+                copyPlanePillarbox(planes[2], w / 2, h / 2, scaledW / 2, scaledH / 2, xOff / 2, frame, 16 + ySize + uvSize, (byte) 128, rotDeg == 90);
+            }
 
             pendingFrame.set(frame);
             synchronized (pendingFrame) {
@@ -470,6 +492,82 @@ public class CameraSocketServer {
                     try { client.close(); } catch (IOException ignored) {}
                     updateCameraState();
                 }
+            }
+        }
+    }
+
+    private int getCameraRotationDegrees() {
+        try {
+            android.view.WindowManager wm = (android.view.WindowManager) appContext.getSystemService(Context.WINDOW_SERVICE);
+            int displayDeg = 90;
+            if (wm != null && wm.getDefaultDisplay() != null) {
+                int r = wm.getDefaultDisplay().getRotation();
+                if (r == android.view.Surface.ROTATION_0) displayDeg = 0;
+                else if (r == android.view.Surface.ROTATION_90) displayDeg = 90;
+                else if (r == android.view.Surface.ROTATION_180) displayDeg = 180;
+                else if (r == android.view.Surface.ROTATION_270) displayDeg = 270;
+            }
+            String camId = findCameraId();
+            int sensorOrientation = (lensFacing == CameraCharacteristics.LENS_FACING_FRONT) ? 270 : 90;
+            if (camId != null) {
+                Integer so = cameraManager.getCameraCharacteristics(camId).get(CameraCharacteristics.SENSOR_ORIENTATION);
+                if (so != null) sensorOrientation = so;
+            }
+            if (lensFacing == CameraCharacteristics.LENS_FACING_FRONT) {
+                return (sensorOrientation + displayDeg) % 360;
+            } else {
+                return (sensorOrientation - displayDeg + 360) % 360;
+            }
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    private static void copyPlaneRotate180(Image.Plane plane, int width, int height, byte[] out, int outOffset) {
+        ByteBuffer buf = plane.getBuffer();
+        buf.rewind();
+        int rowStride = plane.getRowStride();
+        int pixelStride = plane.getPixelStride();
+        byte[] src = new byte[width * height];
+        byte[] rowBuf = new byte[rowStride];
+        for (int r = 0; r < height; r++) {
+            int bytesToRead = (r == height - 1) ? Math.min(rowStride, buf.remaining()) : rowStride;
+            buf.get(rowBuf, 0, bytesToRead);
+            for (int c = 0; c < width; c++) {
+                src[r * width + c] = rowBuf[c * pixelStride];
+            }
+        }
+        int total = width * height;
+        for (int idx = 0; idx < total; idx++) {
+            out[outOffset + idx] = src[total - 1 - idx];
+        }
+    }
+
+    private static void copyPlanePillarbox(Image.Plane plane, int width, int height, int scaledW, int scaledH, int xOff, byte[] out, int outOffset, byte fillVal, boolean cw90) {
+        java.util.Arrays.fill(out, outOffset, outOffset + width * height, fillVal);
+        ByteBuffer buf = plane.getBuffer();
+        buf.rewind();
+        int rowStride = plane.getRowStride();
+        int pixelStride = plane.getPixelStride();
+        byte[] src = new byte[width * height];
+        byte[] rowBuf = new byte[rowStride];
+        for (int r = 0; r < height; r++) {
+            int bytesToRead = (r == height - 1) ? Math.min(rowStride, buf.remaining()) : rowStride;
+            buf.get(rowBuf, 0, bytesToRead);
+            for (int c = 0; c < width; c++) {
+                src[r * width + c] = rowBuf[c * pixelStride];
+            }
+        }
+        for (int dstRow = 0; dstRow < scaledH; dstRow++) {
+            for (int dstCol = 0; dstCol < scaledW; dstCol++) {
+                int srcRow, srcCol;
+                if (cw90) {
+                    srcCol = (dstRow * width) / scaledH;
+                    srcRow = ((scaledW - 1 - dstCol) * height) / scaledW;
+                } else {
+                    srcCol = ((scaledH - 1 - dstRow) * width) / scaledH;
+                    srcRow = (dstCol * height) / scaledW;
+                }
+                out[outOffset + dstRow * width + (xOff + dstCol)] = src[srcRow * width + srcCol];
             }
         }
     }

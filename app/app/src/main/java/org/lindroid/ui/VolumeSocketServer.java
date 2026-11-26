@@ -19,6 +19,7 @@ public class VolumeSocketServer {
     private LocalServerSocket serverSocket;
     private volatile boolean isRunning = false;
     private int lastPct = -1;
+    private volatile long ignoreRemoteUntil = 0L;
     private boolean lastMuted = false;
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -71,6 +72,7 @@ public class VolumeSocketServer {
         if (!force && pct == lastPct && muted == lastMuted) return;
         lastPct = pct;
         lastMuted = muted;
+        if (!force) ignoreRemoteUntil = android.os.SystemClock.uptimeMillis() + 650L;
         byte[] msg = String.format(Locale.US, "VOL %d %d\n", pct, muted ? 1 : 0).getBytes(StandardCharsets.UTF_8);
         for (LocalSocket c : clients) {
             try { OutputStream os = c.getOutputStream(); os.write(msg); os.flush(); }
@@ -90,6 +92,7 @@ public class VolumeSocketServer {
                 if (cmd.isEmpty() || audioManager == null) continue;
                 if ("GET".equalsIgnoreCase(cmd)) { os.write(stateLine().getBytes(StandardCharsets.UTF_8)); os.flush(); }
                 else if (cmd.startsWith("SET ")) {
+                    if (android.os.SystemClock.uptimeMillis() < ignoreRemoteUntil) continue;
                     int pct = Math.max(0, Math.min(100, Integer.parseInt(cmd.substring(4).trim())));
                     int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round((pct / 100.0f) * max), 0);
@@ -99,6 +102,7 @@ public class VolumeSocketServer {
                     audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, d > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER, 0);
                     broadcast(true);
                 } else if (cmd.startsWith("MUTE ")) {
+                    if (android.os.SystemClock.uptimeMillis() < ignoreRemoteUntil) continue;
                     String a = cmd.substring(5).trim();
                     int dir = "1".equals(a) ? AudioManager.ADJUST_MUTE : ("0".equals(a) ? AudioManager.ADJUST_UNMUTE : AudioManager.ADJUST_TOGGLE_MUTE);
                     audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0);
