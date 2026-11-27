@@ -1,8 +1,11 @@
 package org.lindroid.ui;
 
 import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
 import android.util.Log;
+import android.view.Window;
 import androidx.appcompat.app.AppCompatActivity;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
@@ -13,7 +16,11 @@ public class PowerDialogActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        supportRequestWindowFeature(Window.FEATURE_NO_TITLE);
         super.onCreate(savedInstanceState);
+        if (getWindow() != null) {
+            getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        }
         displayId = getIntent().getIntExtra("displayID", 0);
         containerName = getIntent().getStringExtra("containerName");
         if (containerName == null) {
@@ -36,36 +43,37 @@ public class PowerDialogActivity extends AppCompatActivity {
 
     private void performShutdown() {
         final String target = containerName;
+        runOnUiThread(this::finishAndRemoveTask);
         new Thread(() -> {
             try {
+                stopService(new Intent(getApplicationContext(), HardwareService.class));
                 if (target != null) {
                     ContainerManager.stop(target);
+                    for (int i = 0; i < 6 && ContainerManager.isRunning(target); i++) {
+                        Thread.sleep(300);
+                        ContainerManager.stop(target);
+                    }
                 }
-                stopService(new Intent(PowerDialogActivity.this, HardwareService.class));
             } catch (Exception e) {
                 Log.e(TAG, "Failed stopping container", e);
-            } finally {
-                runOnUiThread(() -> {
-                    finishAndRemoveTask();
-                    finishAffinity();
-                });
-                try { Thread.sleep(200); } catch (InterruptedException ignored) {}
-                System.exit(0);
             }
         }, "LindroidDialogShutdown").start();
     }
 
     private void performReboot() {
         final String target = containerName;
-        final int dId = displayId;
         new Thread(() -> {
             try {
-                stopService(new Intent(PowerDialogActivity.this, HardwareService.class));
+                stopService(new Intent(getApplicationContext(), HardwareService.class));
                 if (target != null) {
                     ContainerManager.stop(target);
+                    for (int i = 0; i < 6 && ContainerManager.isRunning(target); i++) {
+                        Thread.sleep(300);
+                        ContainerManager.stop(target);
+                    }
                 }
-                Thread.sleep(800);
-                startForegroundService(new Intent(PowerDialogActivity.this, HardwareService.class));
+                Thread.sleep(500);
+                startForegroundService(new Intent(getApplicationContext(), HardwareService.class));
                 if (target != null) {
                     ContainerManager.start(target);
                 }

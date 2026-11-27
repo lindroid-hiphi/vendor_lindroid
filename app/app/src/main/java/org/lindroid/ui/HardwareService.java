@@ -34,6 +34,7 @@ public class HardwareService extends Service {
     private ClipboardSocketServer clipboardSocketServer;
     private ImeSocketServer imeSocketServer;
     private SettingsSocketServer settingsSocketServer;
+    private FlashlightSocketServer flashlightSocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
@@ -109,7 +110,7 @@ public class HardwareService extends Service {
             sensorSocketServer = new SensorSocketServer(this);
             camera0Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_BACK, Constants.CAMERA0_SOCKET_PATH);
             camera1Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_FRONT, Constants.CAMERA1_SOCKET_PATH);
-            powerSocketServer = new PowerSocketServer();
+            powerSocketServer = new PowerSocketServer(this);
             gpsSocketServer = new GpsSocketServer(this);
             vibratorSocketServer = new VibratorSocketServer(this);
             wifiSocketServer = new WifiSocketServer(this);
@@ -119,6 +120,7 @@ public class HardwareService extends Service {
             clipboardSocketServer = new ClipboardSocketServer(this);
             imeSocketServer = new ImeSocketServer();
             settingsSocketServer = new SettingsSocketServer(this);
+            flashlightSocketServer = new FlashlightSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
