@@ -397,6 +397,10 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                     finishAndRemoveTask();
                     finishAffinity();
                 });
+                try {
+                    Class<?> sp = Class.forName("android.os.SystemProperties");
+                    sp.getMethod("set", String.class, String.class).invoke(null, "ctl.restart", "perspectived");
+                } catch (Exception ignored) {}
                 try { Thread.sleep(200); } catch (InterruptedException ignored) {}
                 System.exit(0);
             }
@@ -527,6 +531,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     @Override
     protected void onResume() {
         super.onResume();
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         applyImmersiveSystemBars();
         mDpmsHandler.removeCallbacks(mDpmsOffRunnable);
         nativeSetAppForeground(mDisplayID, true);
@@ -535,6 +540,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
 
     @Override
     protected void onPause() {
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         super.onPause();
         mDpmsHandler.postDelayed(mDpmsOffRunnable, 1000);
     }
@@ -703,6 +709,10 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
 
     @Override
     public void surfaceCreated(@NonNull SurfaceHolder holder) {
+        if (mPowerTransitionInProgress) {
+            drawLogs();
+            return;
+        }
         Surface surface = holder.getSurface();
         if (surface != null) {
             resetSurfaceChangeCache();

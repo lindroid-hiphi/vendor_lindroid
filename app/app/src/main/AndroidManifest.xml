@@ -64,7 +64,6 @@
         <!-- Display Activity -->
         <activity
             android:name=".DisplayActivity"
-            android:screenOrientation="portrait"
             android:autoRemoveFromRecents="true"
             android:windowSoftInputMode="adjustNothing"
             android:taskAffinity="cover.container"
