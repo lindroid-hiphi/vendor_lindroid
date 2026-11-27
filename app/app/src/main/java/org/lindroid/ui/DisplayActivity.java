@@ -123,7 +123,6 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
 
         ContainerManager.addLogUpdateListener(mContainerName, this::onLogUpdated);
         ContainerManager.startFetchingLogs(mContainerName);
-        bindPowerActionListener();
         bindImeListener();
 
         backCallback = new OnBackPressedCallback(true) {
@@ -133,6 +132,14 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             }
         };
         getOnBackPressedDispatcher().addCallback(this, backCallback);
+        if (mDisplayID == 0 && getIntent() != null && getIntent().getBooleanExtra("trigger_shutdown", false)) {
+            getIntent().removeExtra("trigger_shutdown");
+            if (mDpmsHandler != null) mDpmsHandler.postDelayed(this::performFullShutdown, 120);
+        }
+        if (mDisplayID == 0 && getIntent() != null && getIntent().getBooleanExtra("trigger_reboot", false)) {
+            getIntent().removeExtra("trigger_reboot");
+            if (mDpmsHandler != null) mDpmsHandler.postDelayed(this::performInWindowReboot, 120);
+        }
         if (mDisplayID == 0 && getIntent() != null && getIntent().getBooleanExtra("show_power_dialog", false)) {
             getIntent().removeExtra("show_power_dialog");
             if (mDpmsHandler != null) {
@@ -323,14 +330,34 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         }
     }
 
+    private void appendConsoleLine(String line) {
+        runOnUiThread(() -> {
+            synchronized (displayedLogs) {
+                displayedLogs.add(line);
+                scrollOffset = 0;
+            }
+            drawLogs();
+        });
+    }
+
     private void performFullShutdown() {
         if (mPowerTransitionInProgress) return;
         mPowerTransitionInProgress = true;
+        final String target = mContainerName != null ? mContainerName : ContainerManager.isAtLeastOneRunning();
+        synchronized (displayedLogs) {
+            displayedLogs.clear();
+            displayedLogs.add("Stopping Lindroid services...");
+            scrollOffset = 0;
+        }
+        rebuildDisplaySurface();
+        drawLogs();
         new Thread(() -> {
             try {
                 stopService(new Intent(DisplayActivity.this, HardwareService.class));
-                String target = mContainerName != null ? mContainerName : ContainerManager.isAtLeastOneRunning();
+                appendConsoleLine("Stopping container " + (target != null ? target : "") + "...");
                 stopContainerWithHardKill(target);
+                appendConsoleLine("Container stopped.");
+                try { Thread.sleep(200); } catch (InterruptedException ignored) {}
             } catch (Exception e) {
                 Log.e(TAG, "Failure stopping container", e);
             } finally {
@@ -364,29 +391,29 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         drawLogs();
         teardownExecutor.execute(() -> {
             try {
-                ContainerManager.stopFetchingLogs(target);
+                appendConsoleLine("Stopping Lindroid services...");
                 stopService(new Intent(DisplayActivity.this, HardwareService.class));
+                appendConsoleLine("Stopping container " + (target != null ? target : "") + "...");
                 stopContainerWithHardKill(target);
-                runOnUiThread(() -> {
-                    nativeStopInputDevice(mDisplayID);
-                    nativeDisplayDestroyed(mDisplayID);
-                    rebuildDisplaySurface();
-                    drawLogs();
-                });
-                Thread.sleep(300);
+                Thread.sleep(250);
+                appendConsoleLine("Starting container " + (target != null ? target : "") + "...");
                 startForegroundService(new Intent(DisplayActivity.this, HardwareService.class));
                 if (target != null) {
                     ContainerManager.start(target);
                     ContainerManager.startFetchingLogs(target);
                 }
+                runOnUiThread(() -> {
+                    if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
+                            && mSurfaceView.getHolder().getSurface().isValid()) {
+                        nativeSurfaceCreated(mDisplayID, mSurfaceView.getHolder().getSurface());
+                        scheduleForegroundRenderWake();
+                    }
+                            });
             } catch (Exception e) {
                 Log.e(TAG, "Failure rebooting container", e);
             } finally {
                 mPowerTransitionInProgress = false;
-                runOnUiThread(() -> {
-                    bindPowerActionListener();
-                    drawLogs();
-                });
+                runOnUiThread(this::drawLogs);
             }
         });
     }
@@ -511,6 +538,16 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (mDisplayID == 0 && intent.getBooleanExtra("trigger_shutdown", false)) {
+            intent.removeExtra("trigger_shutdown");
+            performFullShutdown();
+            return;
+        }
+        if (mDisplayID == 0 && intent.getBooleanExtra("trigger_reboot", false)) {
+            intent.removeExtra("trigger_reboot");
+            performInWindowReboot();
+            return;
+        }
         if (mDisplayID == 0 && intent.getBooleanExtra("show_power_dialog", false)) {
             intent.removeExtra("show_power_dialog");
             showPowerActionDialog();
@@ -713,7 +750,10 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     @Override
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        rebuildDisplaySurface();
+        applyImmersiveSystemBars();
+        if (mSurfaceView != null) {
+            mSurfaceView.requestLayout();
+        }
     }
 
     private void resetSurfaceChangeCache() {

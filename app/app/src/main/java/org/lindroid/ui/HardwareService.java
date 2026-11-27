@@ -111,6 +111,17 @@ public class HardwareService extends Service {
             camera0Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_BACK, Constants.CAMERA0_SOCKET_PATH);
             camera1Server = new CameraSocketServer(this, CameraCharacteristics.LENS_FACING_FRONT, Constants.CAMERA1_SOCKET_PATH);
             powerSocketServer = new PowerSocketServer(this);
+            powerSocketServer.setListener(action -> handler.post(() -> {
+                String target = ContainerManager.isAtLeastOneRunning();
+                if (target != null) {
+                    Intent i = new Intent(this, DisplayActivity.class);
+                    i.putExtra("displayID", 0);
+                    i.putExtra("containerName", target);
+                    i.putExtra("reboot".equalsIgnoreCase(action) ? "trigger_reboot" : "trigger_shutdown", true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    startActivity(i);
+                }
+            }));
             gpsSocketServer = new GpsSocketServer(this);
             vibratorSocketServer = new VibratorSocketServer(this);
             wifiSocketServer = new WifiSocketServer(this);

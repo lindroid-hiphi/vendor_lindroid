@@ -57,50 +57,27 @@ public class PowerDialogActivity extends AppCompatActivity {
     }
 
     private void performShutdown() {
-        final String target = containerName;
-        final int dId = displayId;
-        new Thread(() -> {
-            try {
-                ContainerManager.stopFetchingLogs(target);
-                stopService(new Intent(getApplicationContext(), HardwareService.class));
-                stopWithHardKill(target);
-            } catch (Exception e) {
-                Log.e(TAG, "Failed stopping container", e);
-            } finally {
-                NativeLib.nativeStopInputDevice(dId);
-                NativeLib.nativeDisplayDestroyed(dId);
-                runOnUiThread(() -> {
-                    finishAndRemoveTask();
-                    finishAffinity();
-                });
-                try { Thread.sleep(200); } catch (InterruptedException ignored) {}
-                System.exit(0);
-            }
-        }, "LindroidDialogShutdown").start();
+        if (containerName != null && ContainerManager.isRunning(containerName)) {
+            Intent i = new Intent(this, DisplayActivity.class);
+            i.putExtra("displayID", displayId);
+            i.putExtra("containerName", containerName);
+            i.putExtra("trigger_shutdown", true);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(i);
+        }
+        finishAndRemoveTask();
     }
 
     private void performReboot() {
-        final String target = containerName;
-        final int dId = displayId;
-        new Thread(() -> {
-            try {
-                ContainerManager.stopFetchingLogs(target);
-                ContainerManager.clearLogBuffer(target);
-                stopService(new Intent(getApplicationContext(), HardwareService.class));
-                stopWithHardKill(target);
-                NativeLib.nativeStopInputDevice(dId);
-                NativeLib.nativeDisplayDestroyed(dId);
-                Thread.sleep(300);
-                startForegroundService(new Intent(getApplicationContext(), HardwareService.class));
-                if (target != null) {
-                    ContainerManager.start(target);
-                }
-            } catch (Exception e) {
-                Log.e(TAG, "Failed rebooting container", e);
-            } finally {
-                runOnUiThread(this::returnToDisplay);
-            }
-        }, "LindroidDialogReboot").start();
+        if (containerName != null && ContainerManager.isRunning(containerName)) {
+            Intent i = new Intent(this, DisplayActivity.class);
+            i.putExtra("displayID", displayId);
+            i.putExtra("containerName", containerName);
+            i.putExtra("trigger_reboot", true);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(i);
+        }
+        finishAndRemoveTask();
     }
 
     private void returnToDisplay() {
