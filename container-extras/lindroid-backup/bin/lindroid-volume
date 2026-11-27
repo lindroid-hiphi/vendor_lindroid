@@ -57,10 +57,13 @@ def sync_plasma_panel():
             subprocess.run(["qdbus6", "org.kde.kded6", "/kded", "loadModule", "audioshortcuts"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
             if android_pct >= 0 and not shutting_down.is_set():
+                subprocess.run(["kwriteconfig6", "--file", "plasmarc", "--group", "OSD", "--key", "Enabled", "false"], check=False)
                 subprocess.run(["qdbus6", "org.kde.kglobalaccel", "/component/kmix", "invokeShortcut", "increase_volume"],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                 time.sleep(0.1)
                 set_sink(android_pct, android_mute)
+                time.sleep(0.25)
+                subprocess.run(["kwriteconfig6", "--file", "plasmarc", "--group", "OSD", "--key", "Enabled", "true"], check=False)
             return
         time.sleep(0.5)
 
