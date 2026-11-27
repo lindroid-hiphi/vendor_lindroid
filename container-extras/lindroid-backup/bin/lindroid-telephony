@@ -7,6 +7,8 @@ CONF = "/etc/lindroid/call-screener.conf"
 BL = "/etc/lindroid/call-blacklist.txt"
 LOG = "/var/log/lindroid-blocked-calls.log"
 os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+os.environ.setdefault("WAYLAND_DISPLAY", "wayland-0")
+os.environ.setdefault("QT_QPA_PLATFORM", "wayland")
 os.environ.setdefault("PULSE_RUNTIME_PATH", "/run/user/1000/pulse")
 
 def norm(num):
@@ -130,7 +132,7 @@ def daemon():
         except Exception:
             time.sleep(2)
 
-if len(sys.argv) <= 1 or sys.argv.pop(1) == "daemon":
+if len(sys.argv) <= 1 or next(iter(sys.argv[1:])) == "daemon":
     daemon()
 else:
     cmd = " ".join(sys.argv[1:])

@@ -2,6 +2,10 @@
 import datetime, json, socket, subprocess
 
 NL = chr(10)
+import os
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+os.environ.setdefault("WAYLAND_DISPLAY", "wayland-0")
+os.environ.setdefault("QT_QPA_PLATFORM", "wayland")
 SOCK = "/lindroid/telephony_socket"
 
 def send_cmd(cmd):
@@ -18,7 +22,7 @@ def kdialog(*args):
 while True:
     try:
         st = json.loads(send_cmd("STATUS"))
-        header = f"Operator: {st.get('operator') or 'Cellular'} | Call: {st.get('state', 'IDLE')} | Dialer Suppress: {'ON' if st.get('suppressDialer') else 'OFF'}"
+        header = f"Operator: {st.get('operator') or 'Cellular'} - Call: {st.get('state', 'IDLE')} - Dialer Suppress: {'ON' if st.get('suppressDialer') else 'OFF'}"
     except Exception as e:
         kdialog("--error", f"Telephony bridge unavailable: {e}")
         break
@@ -63,10 +67,7 @@ while True:
         if rc2 == 0 and pick.isdigit():
             sel = items[int(pick)]
             num = sel.get("number", "")
-            rc3, reply = kdialog("--title", f"Reply to {num}", "--inputbox", f"Last message:
-{sel.get('body', '')}
-
-Your reply:")
+            rc3, reply = kdialog("--title", f"Reply to {num}", "--inputbox", "Last message:" + NL + sel.get("body", "") + NL + NL + "Your reply:")
             if rc3 == 0 and reply and num:
                 send_cmd(f"SMS {num} {reply}")
                 kdialog("--passivepopup", f"Sent reply to {num}", "3")
