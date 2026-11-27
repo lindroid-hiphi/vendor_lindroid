@@ -36,6 +36,7 @@ public class HardwareService extends Service {
     private SettingsSocketServer settingsSocketServer;
     private FlashlightSocketServer flashlightSocketServer;
     private NotificationSocketServer notificationSocketServer;
+    private TelephonySocketServer telephonySocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
@@ -62,7 +63,7 @@ public class HardwareService extends Service {
             relaunch.putExtra("displayID", displayId);
             relaunch.putExtra("containerName", containerName);
             relaunch.putExtra("show_power_dialog", true);
-            relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            relaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             startActivity(relaunch);
         }, 350);
     }
@@ -134,6 +135,7 @@ public class HardwareService extends Service {
             settingsSocketServer = new SettingsSocketServer(this);
             flashlightSocketServer = new FlashlightSocketServer(this);
             notificationSocketServer = new NotificationSocketServer(this);
+            telephonySocketServer = new TelephonySocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)

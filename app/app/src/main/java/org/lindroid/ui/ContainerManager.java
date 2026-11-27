@@ -60,10 +60,11 @@ public class ContainerManager {
     }
 
     public static boolean startFetchingLogs(String containerName) {
-        if (logThreads.containsKey(containerName)) {
-            Log.w(TAG, "Log fetching already running for container: " + containerName);
-            return false;
+        Thread existing = logThreads.get(containerName);
+        if (existing != null && existing.isAlive()) {
+            return true;
         }
+        logThreads.remove(containerName);
 
         runningContainers.put(containerName, true);
 

@@ -98,6 +98,11 @@ static bool startContainer(const char* id, bool capture_output) {
         int ptxfd = -1;
 
         if (capture_output) {
+            auto oldIt = containerLogFds.find(std::string(id));
+            if (oldIt != containerLogFds.end()) {
+                close(oldIt->second);
+                containerLogFds.erase(oldIt);
+            }
             int console_fd = c->console_getfd(c, &ttynum, &ptxfd);
             if (console_fd < 0) {
                 ALOGD_IF(DEBUG, "Failed to allocate console for container.\n");
@@ -123,7 +128,7 @@ static bool stopContainer(const char* id) {
         return false;
     }
 
-    bool ret = !c->is_running(c) || c->stop(c);
+    bool ret = !c->is_running(c) || c->shutdown(c, 1) || c->stop(c);
 
     // Close and remove PTY
     auto it = containerLogFds.find(std::string(id));

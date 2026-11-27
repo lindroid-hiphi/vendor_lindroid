@@ -110,10 +110,12 @@ public class PowerSocketServer {
                     triggerAndroidSleep();
                 } else {
                     Log.i(TAG, "Received power action over socket: " + action);
+                    try { client.close(); } catch (IOException ignored) {}
                     PowerActionListener cb = listener;
                     if (cb != null) {
                         cb.onPowerAction(action);
                     }
+                    break;
                 }
             }
         } catch (IOException ignored) {

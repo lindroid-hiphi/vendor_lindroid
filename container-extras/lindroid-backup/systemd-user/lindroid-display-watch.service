@@ -1,0 +1,12 @@
+[Unit]
+Description=Lindroid Smooth Rotation Mode Refit
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/lindroid-display-watch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

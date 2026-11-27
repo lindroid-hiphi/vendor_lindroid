@@ -62,6 +62,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         View.OnGenericMotionListener {
     private static final String TAG = "DisplayActivity";
     private static Handler mHandler;
+    private static volatile DisplayActivity activeInstance;
     private String mContainerName;
     private int mDisplayID = 0;
     private int mPreviousWidth = 0;
@@ -107,6 +108,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             nativeDisplayDestroyed(displayID);
         }
         mDisplayID = displayID;
+        if (displayID == 0) activeInstance = this;
         mContainerName = containerName;
 
         if (mHandler == null)
@@ -330,6 +332,16 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         }
     }
 
+    public static boolean requestPowerTransition(boolean reboot) {
+        DisplayActivity act = activeInstance;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return false;
+        act.runOnUiThread(() -> {
+            if (reboot) act.performInWindowReboot();
+            else act.performFullShutdown();
+        });
+        return true;
+    }
+
     private void appendConsoleLine(String line) {
         runOnUiThread(() -> {
             synchronized (displayedLogs) {
@@ -395,6 +407,15 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 stopService(new Intent(DisplayActivity.this, HardwareService.class));
                 appendConsoleLine("Stopping container " + (target != null ? target : "") + "...");
                 stopContainerWithHardKill(target);
+                runOnUiThread(() -> {
+                    if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
+                            && mSurfaceView.getHolder().getSurface().isValid()) {
+                        nativeSurfaceDestroyed(mDisplayID, mSurfaceView.getHolder().getSurface());
+                    }
+                    nativeStopInputDevice(mDisplayID);
+                    nativeDisplayDestroyed(mDisplayID);
+                    resetSurfaceChangeCache();
+                });
                 Thread.sleep(250);
                 appendConsoleLine("Starting container " + (target != null ? target : "") + "...");
                 startForegroundService(new Intent(DisplayActivity.this, HardwareService.class));
@@ -508,6 +529,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             mSurfaceRunnable = null;
         }
         if (mSurfaceView != null) mSurfaceView.getHolder().removeCallback(this);
+        if (activeInstance == this) activeInstance = null;
         if (isFinishing()) {
             nativeDisplayDestroyed(mDisplayID);
             nativeStopInputDevice(mDisplayID);
@@ -751,9 +773,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         applyImmersiveSystemBars();
-        if (mSurfaceView != null) {
-            mSurfaceView.requestLayout();
-        }
+        if (mSurfaceView != null) mSurfaceView.requestLayout();
     }
 
     private void resetSurfaceChangeCache() {
