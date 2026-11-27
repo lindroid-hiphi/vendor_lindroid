@@ -74,6 +74,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private SurfaceView mSurfaceView;
     private EditText mImeInputProxy;
     private LinearLayout mImeOverlayBar;
+    private boolean mImeWasActuallyVisible = false;
     private Handler mDpmsHandler;
     private Runnable mDpmsOffRunnable;
     private volatile boolean mPowerTransitionInProgress = false;
@@ -102,6 +103,9 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         if (svcFg != null) svcFg.notifyAppForegrounded();
 
         Log.d(TAG, "Starting container: " + containerName + " on display: " + displayID);
+        if (containerName != null && !ContainerManager.isRunning(containerName)) {
+            nativeDisplayDestroyed(displayID);
+        }
         mDisplayID = displayID;
         mContainerName = containerName;
 
@@ -191,10 +195,12 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         lp.topMargin = 48;
         root.addView(mImeOverlayBar, lp);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            if (!insets.isVisible(android.view.WindowInsets.Type.ime())
+            boolean nowVisible = insets.isVisible(android.view.WindowInsets.Type.ime());
+            if (mImeWasActuallyVisible && !nowVisible
                     && mImeOverlayBar != null && mImeOverlayBar.getVisibility() == View.VISIBLE) {
                 setImeVisible(false);
             }
+            mImeWasActuallyVisible = nowVisible;
             return v.onApplyWindowInsets(insets);
         });
     }
@@ -303,26 +309,42 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         }
     }
 
+    private void stopContainerWithHardKill(String target) {
+        if (target == null) return;
+        ContainerManager.stop(target);
+        long deadline = android.os.SystemClock.uptimeMillis() + 1000L;
+        while (ContainerManager.isRunning(target) && android.os.SystemClock.uptimeMillis() < deadline) {
+            try { Thread.sleep(150); } catch (InterruptedException ignored) { break; }
+        }
+        if (ContainerManager.isRunning(target)) {
+            Log.w(TAG, "Container " + target + " exceeded 1s stop timeout; forcing termination");
+            ContainerManager.stop(target);
+            try { Thread.sleep(250); } catch (InterruptedException ignored) {}
+        }
+    }
+
     private void performFullShutdown() {
         if (mPowerTransitionInProgress) return;
         mPowerTransitionInProgress = true;
-        nativeDisplayDestroyed(mDisplayID);
-        nativeStopInputDevice(mDisplayID);
         new Thread(() -> {
             try {
-                String target = mContainerName != null ? mContainerName : ContainerManager.isAtLeastOneRunning();
-                if (target != null) {
-                    ContainerManager.stop(target);
-                }
                 stopService(new Intent(DisplayActivity.this, HardwareService.class));
+                String target = mContainerName != null ? mContainerName : ContainerManager.isAtLeastOneRunning();
+                stopContainerWithHardKill(target);
             } catch (Exception e) {
                 Log.e(TAG, "Failure stopping container", e);
             } finally {
                 runOnUiThread(() -> {
+                    if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
+                            && mSurfaceView.getHolder().getSurface().isValid()) {
+                        nativeSurfaceDestroyed(mDisplayID, mSurfaceView.getHolder().getSurface());
+                    }
+                    nativeStopInputDevice(mDisplayID);
+                    nativeDisplayDestroyed(mDisplayID);
                     finishAndRemoveTask();
                     finishAffinity();
                 });
-                try { Thread.sleep(250); } catch (InterruptedException ignored) {}
+                try { Thread.sleep(200); } catch (InterruptedException ignored) {}
                 System.exit(0);
             }
         }, "LindroidShutdown").start();
@@ -331,31 +353,40 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private void performInWindowReboot() {
         if (mPowerTransitionInProgress) return;
         mPowerTransitionInProgress = true;
-        runOnUiThread(() -> {
-            synchronized (displayedLogs) {
-                displayedLogs.clear();
-                displayedLogs.add(getString(R.string.rebooting_container));
-                scrollOffset = 0;
-            }
-            rebuildDisplaySurface();
-            drawLogs();
-        });
+        final String target = mContainerName != null ? mContainerName : ContainerManager.isAtLeastOneRunning();
+        synchronized (displayedLogs) {
+            displayedLogs.clear();
+            displayedLogs.add(getString(R.string.rebooting_container));
+            scrollOffset = 0;
+        }
+        ContainerManager.clearLogBuffer(target);
+        rebuildDisplaySurface();
+        drawLogs();
         teardownExecutor.execute(() -> {
             try {
+                ContainerManager.stopFetchingLogs(target);
                 stopService(new Intent(DisplayActivity.this, HardwareService.class));
-                if (mContainerName != null) {
-                    ContainerManager.stop(mContainerName);
-                }
-                Thread.sleep(1000);
+                stopContainerWithHardKill(target);
+                runOnUiThread(() -> {
+                    nativeStopInputDevice(mDisplayID);
+                    nativeDisplayDestroyed(mDisplayID);
+                    rebuildDisplaySurface();
+                    drawLogs();
+                });
+                Thread.sleep(300);
                 startForegroundService(new Intent(DisplayActivity.this, HardwareService.class));
-                if (mContainerName != null) {
-                    ContainerManager.start(mContainerName);
+                if (target != null) {
+                    ContainerManager.start(target);
+                    ContainerManager.startFetchingLogs(target);
                 }
             } catch (Exception e) {
                 Log.e(TAG, "Failure rebooting container", e);
             } finally {
                 mPowerTransitionInProgress = false;
-                runOnUiThread(this::bindPowerActionListener);
+                runOnUiThread(() -> {
+                    bindPowerActionListener();
+                    drawLogs();
+                });
             }
         });
     }

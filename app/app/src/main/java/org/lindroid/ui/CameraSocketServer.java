@@ -106,7 +106,6 @@ public class CameraSocketServer {
                     LocalSocket client = serverSocket.accept();
                     Log.i(TAG, "Camera client connected on " + socketPath);
                     sendCapabilitiesPacket(client);
-                    clients.add(client);
                     new Thread(() -> handleClient(client), "CamClientWatch-" + lensFacing).start();
                 }
             } catch (ErrnoException | IOException e) {
@@ -120,7 +119,7 @@ public class CameraSocketServer {
     private void handleClient(LocalSocket client) {
         try {
             InputStream is = client.getInputStream();
-            client.setSoTimeout(40);
+            client.setSoTimeout(250);
             byte[] cmdBuf = new byte[16];
             try {
                 int read = readFullyTimeout(is, cmdBuf, 16);
@@ -144,6 +143,7 @@ public class CameraSocketServer {
             } catch (IOException ignored) {
             }
             client.setSoTimeout(0);
+            clients.add(client);
             updateCameraState();
 
             while (isRunning) {
@@ -332,7 +332,7 @@ public class CameraSocketServer {
                 Log.i(TAG, "Opening camera " + camId + " at " + activeWidth + "x" + activeHeight + " fps=" + fpsRange);
 
                 cameraActive = true;
-                warmupFramesRemaining = (lensFacing == CameraCharacteristics.LENS_FACING_BACK) ? 24 : 5;
+                warmupFramesRemaining = (lensFacing == CameraCharacteristics.LENS_FACING_BACK) ? 6 : 3;
                 cameraThread = new HandlerThread("LindroidCam-" + lensFacing);
                 cameraThread.start();
                 cameraHandler = new Handler(cameraThread.getLooper());
@@ -382,10 +382,10 @@ public class CameraSocketServer {
         try {
             if (cameraDevice == null || imageReader == null) return;
             Surface surface = imageReader.getSurface();
-            CaptureRequest.Builder builder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+            CaptureRequest.Builder builder = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
             builder.addTarget(surface);
             builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_AUTO);
-            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
             builder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
             builder.set(CaptureRequest.CONTROL_AWB_MODE, CaptureRequest.CONTROL_AWB_MODE_AUTO);
             builder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
@@ -557,17 +557,15 @@ public class CameraSocketServer {
                 src[r * width + c] = rowBuf[c * pixelStride];
             }
         }
-        for (int dstRow = 0; dstRow < scaledH; dstRow++) {
-            for (int dstCol = 0; dstCol < scaledW; dstCol++) {
-                int srcRow, srcCol;
-                if (cw90) {
-                    srcCol = (dstRow * width) / scaledH;
-                    srcRow = ((scaledW - 1 - dstCol) * height) / scaledW;
-                } else {
-                    srcCol = ((scaledH - 1 - dstRow) * width) / scaledH;
-                    srcRow = (dstCol * height) / scaledW;
-                }
-                out[outOffset + dstRow * width + (xOff + dstCol)] = src[srcRow * width + srcCol];
+        int cropW = Math.max(4, (height * height / width) & ~3);
+        int cropX0 = (width - cropW) / 2;
+        for (int dstRow = 0; dstRow < height; dstRow++) {
+            int rotRow = cropX0 + (dstRow * cropW) / height;
+            for (int dstCol = 0; dstCol < width; dstCol++) {
+                int rotCol = (dstCol * height) / width;
+                int srcRow = cw90 ? (height - 1 - rotCol) : rotCol;
+                int srcCol = cw90 ? rotRow : (width - 1 - rotRow);
+                out[outOffset + dstRow * width + dstCol] = src[srcRow * width + srcCol];
             }
         }
     }

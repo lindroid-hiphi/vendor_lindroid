@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.Window;
 import androidx.appcompat.app.AppCompatActivity;
@@ -41,38 +42,55 @@ public class PowerDialogActivity extends AppCompatActivity {
                 .show();
     }
 
+    private void stopWithHardKill(String target) {
+        if (target == null) return;
+        ContainerManager.stop(target);
+        long deadline = SystemClock.uptimeMillis() + 1000L;
+        while (ContainerManager.isRunning(target) && SystemClock.uptimeMillis() < deadline) {
+            try { Thread.sleep(150); } catch (InterruptedException ignored) { break; }
+        }
+        if (ContainerManager.isRunning(target)) {
+            Log.w(TAG, "Forcing termination of container " + target + " after 1s timeout");
+            ContainerManager.stop(target);
+            try { Thread.sleep(250); } catch (InterruptedException ignored) {}
+        }
+    }
+
     private void performShutdown() {
         final String target = containerName;
-        runOnUiThread(this::finishAndRemoveTask);
+        final int dId = displayId;
         new Thread(() -> {
             try {
+                ContainerManager.stopFetchingLogs(target);
                 stopService(new Intent(getApplicationContext(), HardwareService.class));
-                if (target != null) {
-                    ContainerManager.stop(target);
-                    for (int i = 0; i < 6 && ContainerManager.isRunning(target); i++) {
-                        Thread.sleep(300);
-                        ContainerManager.stop(target);
-                    }
-                }
+                stopWithHardKill(target);
             } catch (Exception e) {
                 Log.e(TAG, "Failed stopping container", e);
+            } finally {
+                NativeLib.nativeStopInputDevice(dId);
+                NativeLib.nativeDisplayDestroyed(dId);
+                runOnUiThread(() -> {
+                    finishAndRemoveTask();
+                    finishAffinity();
+                });
+                try { Thread.sleep(200); } catch (InterruptedException ignored) {}
+                System.exit(0);
             }
         }, "LindroidDialogShutdown").start();
     }
 
     private void performReboot() {
         final String target = containerName;
+        final int dId = displayId;
         new Thread(() -> {
             try {
+                ContainerManager.stopFetchingLogs(target);
+                ContainerManager.clearLogBuffer(target);
                 stopService(new Intent(getApplicationContext(), HardwareService.class));
-                if (target != null) {
-                    ContainerManager.stop(target);
-                    for (int i = 0; i < 6 && ContainerManager.isRunning(target); i++) {
-                        Thread.sleep(300);
-                        ContainerManager.stop(target);
-                    }
-                }
-                Thread.sleep(500);
+                stopWithHardKill(target);
+                NativeLib.nativeStopInputDevice(dId);
+                NativeLib.nativeDisplayDestroyed(dId);
+                Thread.sleep(300);
                 startForegroundService(new Intent(getApplicationContext(), HardwareService.class));
                 if (target != null) {
                     ContainerManager.start(target);
