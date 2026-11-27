@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+import datetime, fnmatch, json, os, re, socket, subprocess, sys, time
+
+NL = chr(10)
+SOCK = "/lindroid/telephony_socket"
+CONF = "/etc/lindroid/call-screener.conf"
+BL = "/etc/lindroid/call-blacklist.txt"
+LOG = "/var/log/lindroid-blocked-calls.log"
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+os.environ.setdefault("PULSE_RUNTIME_PATH", "/run/user/1000/pulse")
+
+def norm(num):
+    return re.sub(r"\D", "", num or "")
+
+def read_conf():
+    cfg = {"ENABLED": "1", "MESSAGE": "This number cannot be connected. Have a great day.", "AUDIO_DEVICE": "Lindroid audio input"}
+    if os.path.exists(CONF):
+        for line in open(CONF):
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, v = line.strip().split("=", 1)
+                cfg[k.strip()] = v.strip()
+    return cfg
+
+def send_cmd(cmd):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(3.0)
+        s.connect(SOCK)
+        s.sendall((cmd + NL).encode())
+        return s.makefile("r").readline().strip()
+
+def check_blacklist(num):
+    d = norm(num)
+    if not d or not os.path.exists(BL):
+        return None
+    for line in open(BL):
+        rule = line.strip()
+        if not rule or rule.startswith("#"):
+            continue
+        rd = norm(rule)
+        if rule.endswith("*") and rd and d.startswith(rd[:-1]):
+            return rule
+        if rd and (d == rd or d.endswith(rd[-10:]) and len(rd) >= 10):
+            return rule
+    return None
+
+def screen_call(num, rule):
+    cfg = read_conf()
+    if cfg.get("ENABLED") != "1":
+        return
+    send_cmd("ANSWER")
+    time.sleep(1.3)
+    msg = cfg.get("MESSAGE", "This number cannot be connected. Have a great day.")
+    dev = cfg.get("AUDIO_DEVICE", "Lindroid audio input")
+    p1 = subprocess.Popen(["espeak-ng", "--stdout", msg], stdout=subprocess.PIPE)
+    subprocess.run(["paplay", f"--device={dev}"], stdin=p1.stdout, stderr=subprocess.DEVNULL, check=False)
+    time.sleep(0.3)
+    send_cmd("HANGUP")
+    ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with open(LOG, "a") as f:
+        f.write(f"[{ts}] BLOCKED {num} (rule: {rule})" + NL)
+    subprocess.run(["notify-send", "-a", "Call Screener", "Blocked Call", f"{num} (rule: {rule})"], check=False)
+
+def blacklist_picker():
+    mode = subprocess.check_output(["kdialog", "--title", "Call Blacklist", "--menu", "Choose action:", "add", "Add numbers from Call Log", "remove", "Remove numbers from Blacklist"], text=True).strip()
+    if mode == "add":
+        data = json.loads(send_cmd("GET_CALLS"))
+        items = data.get("items", [])
+        args = []
+        seen = set()
+        for it in items:
+            num = it.get("number", "")
+            if not num or num in seen:
+                continue
+            seen.add(num)
+            label = f"{num} ({it.get('name') or 'Unknown'})"
+            args.extend([num, label, "off"])
+        if not args:
+            subprocess.run(["kdialog", "--msgbox", "No recent calls found."], check=False)
+            return
+        chosen = subprocess.check_output(["kdialog", "--title", "Add to Call Blacklist", "--checklist", "Select numbers to block:", *args], text=True).strip()
+        nums = [x.strip('"') for x in chosen.split() if x.strip('"')]
+        if nums:
+            existing = set(l.strip() for l in open(BL) if l.strip()) if os.path.exists(BL) else set()
+            with open(BL, "a") as f:
+                for n in nums:
+                    if n not in existing:
+                        f.write(n + NL)
+            subprocess.run(["notify-send", "-a", "Call Screener", "Blacklist Updated", f"Added: {', '.join(nums)}"], check=False)
+    elif mode == "remove":
+        rules = [l.strip() for l in open(BL) if l.strip() and not l.startswith("#")] if os.path.exists(BL) else []
+        if not rules:
+            subprocess.run(["kdialog", "--msgbox", "Blacklist is currently empty."], check=False)
+            return
+        args = []
+        for r in rules:
+            args.extend([r, r, "off"])
+        chosen = subprocess.check_output(["kdialog", "--title", "Remove from Call Blacklist", "--checklist", "Select entries to remove:", *args], text=True).strip()
+        rem = set(x.strip('"') for x in chosen.split() if x.strip('"'))
+        if rem:
+            kept = [l for l in open(BL) if l.strip() not in rem]
+            open(BL, "w").writelines(kept)
+            subprocess.run(["notify-send", "-a", "Call Screener", "Blacklist Updated", f"Removed: {', '.join(rem)}"], check=False)
+
+def daemon():
+    last_ring = ""
+    while True:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.connect(SOCK)
+                for line in s.makefile("r"):
+                    ev = json.loads(line.strip())
+                    kind = ev.get("event")
+                    if kind == "CALL_STATE" and ev.get("state") == "RINGING":
+                        num = ev.get("number", "")
+                        if num and num != last_ring:
+                            last_ring = num
+                            rule = check_blacklist(num)
+                            if rule:
+                                screen_call(num, rule)
+                            else:
+                                who = f"{ev.get('name')} ({num})" if ev.get("name") else num
+                                subprocess.run(["notify-send", "-u", "critical", "-a", "Phone", "Incoming Call", who], check=False)
+                    elif kind == "CALL_STATE" and ev.get("state") == "IDLE":
+                        last_ring = ""
+                    elif kind == "SMS_RECEIVED":
+                        who = ev.get("name") or ev.get("sender", "SMS")
+                        subprocess.run(["notify-send", "-a", "Messages", who, ev.get("body", "")], check=False)
+                    elif kind == "MMS_RECEIVED":
+                        subprocess.run(["notify-send", "-a", "Messages (MMS)", "New MMS", ev.get("text", "Media attachment received")], check=False)
+        except Exception:
+            time.sleep(2)
+
+if len(sys.argv) <= 1 or sys.argv.pop(1) == "daemon":
+    daemon()
+else:
+    cmd = " ".join(sys.argv[1:])
+    if cmd.startswith("blacklist"):
+        blacklist_picker()
+    elif cmd.startswith("suppress-dialer"):
+        arg = cmd.split()[1] if len(cmd.split()) > 1 else "toggle"
+        if arg == "toggle":
+            cur = json.loads(send_cmd("STATUS")).get("suppressDialer", True)
+            arg = "0" if cur else "1"
+        else:
+            arg = "0" if arg in ("0", "off", "false") else "1"
+        res = json.loads(send_cmd(f"SUPPRESS_DIALER {arg}"))
+        subprocess.run(["notify-send", "-a", "Phone", "Android Dialer Suppression", "Enabled" if res.get("enabled") else "Disabled"], check=False)
+    else:
+        print(send_cmd(cmd))

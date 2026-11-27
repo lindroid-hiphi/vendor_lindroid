@@ -1,6 +1,6 @@
 #!/bin/sh
-
-for PAIR in "10:Lindroid Rear Camera" "11:Lindroid Front Camera" "12:Waydroid Rear Camera" "13:Waydroid Front Camera"; do
+CHANGED=0
+for PAIR in "10:Lindroid Rear Camera" "11:Lindroid Front Camera"; do
     N=$(echo "$PAIR" | cut -d: -f1)
     LABEL=$(echo "$PAIR" | cut -d: -f2)
     DEV_IDS=$(cat "/sys/devices/virtual/video4linux/video$N/dev" 2>/dev/null || true)
@@ -14,6 +14,7 @@ for PAIR in "10:Lindroid Rear Camera" "11:Lindroid Front Camera" "12:Waydroid Re
         umount "/dev/video$N" 2>/dev/null || true
         rm -f "/dev/video$N"
         mknod "/dev/video$N" c "$MAJ" "$MIN"
+        CHANGED=1
     fi
     chown 1000:1006 "/dev/video$N" 2>/dev/null || true
     chmod 0666 "/dev/video$N"
@@ -31,4 +32,6 @@ G:uaccess
 UDEV
 done
 
-systemctl restart --no-block lindroid-camera-bridge@0.service lindroid-camera-bridge@1.service lindroid-camera-bridge@2.service lindroid-camera-bridge@3.service 2>/dev/null || true
+if [ "$CHANGED" = "1" ]; then
+    systemctl restart --no-block lindroid-camera-bridge@0.service lindroid-camera-bridge@1.service 2>/dev/null || true
+fi

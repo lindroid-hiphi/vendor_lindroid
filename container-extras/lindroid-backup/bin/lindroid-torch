@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+import socket, sys
+
+NL = chr(10)
+SOCK = "/lindroid/flashlight_socket"
+arg = sys.argv.pop(1).upper() if len(sys.argv) > 1 else "TOGGLE"
+cmd = "ON" if arg in ("1", "ON") else ("OFF" if arg in ("0", "OFF") else ("GET" if arg in ("GET", "STATUS") else (f"LEVEL {arg}" if arg.isdigit() else "TOGGLE")))
+
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+    s.settimeout(2.0)
+    s.connect(SOCK)
+    s.sendall((cmd + NL).encode())
+    data = s.recv(128).decode(errors="ignore").strip()
+    if data:
+        print(data)

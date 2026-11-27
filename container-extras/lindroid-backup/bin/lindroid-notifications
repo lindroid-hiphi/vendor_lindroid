@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+import json, os, socket, subprocess, time
+
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+SOCK = "/lindroid/notification_socket"
+
+while True:
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.connect(SOCK)
+            for line in s.makefile("r"):
+                line = line.strip()
+                if not line:
+                    continue
+                data = json.loads(line)
+                app = data.get("app", "Android")
+                title = data.get("title", "") or app
+                body = data.get("text", "")
+                subprocess.run(["notify-send", "-a", app, "-i", "smartphone", title, body], check=False)
+    except Exception:
+        time.sleep(2)
