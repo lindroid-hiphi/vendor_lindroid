@@ -20,6 +20,8 @@ public class SettingsSocketServer {
     private final Context ctx;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService exec = Executors.newCachedThreadPool();
+    private static volatile SettingsSocketServer instance;
+    private static volatile int lastRotationDeg = 0;
     private final List<LocalSocket> clients = new CopyOnWriteArrayList<>();
     private LocalServerSocket server;
     private volatile boolean running = false;
@@ -34,6 +36,7 @@ public class SettingsSocketServer {
     };
 
     public SettingsSocketServer(Context context) {
+        instance = this;
         ctx = context.getApplicationContext();
         main.post(() -> {
             try {
@@ -44,6 +47,16 @@ public class SettingsSocketServer {
             } catch (Exception e) { Log.w(TAG, "Observer error", e); }
         });
         exec.execute(this::listenLoop);
+    }
+
+    public static void broadcastRotation(int deg) {
+        lastRotationDeg = deg;
+        SettingsSocketServer srv = instance;
+        if (srv == null) return;
+        byte[] msg = ("ROTATION " + deg + (char) 10).getBytes(StandardCharsets.UTF_8);
+        for (LocalSocket c : srv.clients) {
+            try { OutputStream os = c.getOutputStream(); os.write(msg); os.flush(); } catch (Exception ignored) {}
+        }
     }
 
     private void listenLoop() {

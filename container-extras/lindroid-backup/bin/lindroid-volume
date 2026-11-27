@@ -4,6 +4,7 @@ import os, re, signal, socket, subprocess, sys, threading, time
 NL = chr(10)
 os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
 os.environ.setdefault("PULSE_RUNTIME_PATH", "/run/user/1000/pulse")
+os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
 SOCK = "/lindroid/volume_socket"
 SINK = "Lindroid Sink"
 last_pct, last_mute = -1, -1
@@ -36,9 +37,29 @@ def get_pw():
         return None, None
 
 def set_sink(pct, mute):
+    subprocess.run(["pactl", "set-default-sink", SINK], stderr=subprocess.DEVNULL, check=False)
     subprocess.run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{pct}%"], stderr=subprocess.DEVNULL, check=False)
     subprocess.run(["pactl", "set-sink-volume", SINK, f"{pct}%"], stderr=subprocess.DEVNULL, check=False)
     subprocess.run(["pactl", "set-sink-mute", SINK, "1" if mute else "0"], stderr=subprocess.DEVNULL, check=False)
+
+def sync_plasma_panel():
+    for _ in range(40):
+        if shutting_down.is_set():
+            return
+        res = subprocess.run(
+            ["gdbus", "call", "--session", "--dest", "org.freedesktop.DBus",
+             "--object-path", "/org/freedesktop/DBus",
+             "--method", "org.freedesktop.DBus.NameHasOwner", "org.kde.plasmashell"],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+        )
+        if res.returncode == 0 and "true" in res.stdout.lower():
+            time.sleep(1.0)
+            subprocess.run(["qdbus6", "org.kde.kded6", "/kded", "loadModule", "audioshortcuts"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            if android_pct >= 0 and not shutting_down.is_set():
+                set_sink(android_pct, android_mute)
+            return
+        time.sleep(0.5)
 
 def apply_pw_instant(pct, mute):
     global last_pct, last_mute, android_pct, android_mute, ignore_pw_until
@@ -61,6 +82,7 @@ def apply_pw_boot(pct, mute):
         cur_pct, _ = get_pw()
         if cur_pct is not None:
             set_sink(pct, mute)
+            threading.Thread(target=sync_plasma_panel, daemon=True).start()
             return True
         time.sleep(0.25)
     return False

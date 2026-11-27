@@ -341,9 +341,7 @@ void ComposerImpl::onSurfaceChanged(int64_t displayId, sp<Surface> surface, ANat
             const bool refreshChanged =
                 targetDisplay->displayConfig.vsyncPeriod != displayConfig.vsyncPeriod;
 
-            if (targetDisplay->plugged && geometryChanged) {
-                needHotplug = true;
-            } else if (targetDisplay->plugged && refreshChanged) {
+            if (targetDisplay->plugged && (geometryChanged || refreshChanged)) {
                 needRefresh = true;
             }
 

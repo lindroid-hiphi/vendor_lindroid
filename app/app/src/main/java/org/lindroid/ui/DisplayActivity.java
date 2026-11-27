@@ -79,6 +79,8 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private Handler mDpmsHandler;
     private Runnable mDpmsOffRunnable;
     private volatile boolean mPowerTransitionInProgress = false;
+    private android.view.OrientationEventListener mOrientationListener;
+    private int mLastBroadcastDeg = -1;
 
     private final List<String> displayedLogs = new ArrayList<>();
     private int scrollOffset = 0;
@@ -134,6 +136,18 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             }
         };
         getOnBackPressedDispatcher().addCallback(this, backCallback);
+        mOrientationListener = new android.view.OrientationEventListener(this) {
+            @Override public void onOrientationChanged(int orientation) {
+                if (orientation == ORIENTATION_UNKNOWN) return;
+                int deg = (orientation >= 315 || orientation < 45) ? 0 :
+                          (orientation < 135 ? 270 : (orientation < 225 ? 180 : 90));
+                if (deg != mLastBroadcastDeg) {
+                    mLastBroadcastDeg = deg;
+                    SettingsSocketServer.broadcastRotation(deg);
+                }
+            }
+        };
+        if (mOrientationListener.canDetectOrientation()) mOrientationListener.enable();
         if (mDisplayID == 0 && getIntent() != null && getIntent().getBooleanExtra("trigger_shutdown", false)) {
             getIntent().removeExtra("trigger_shutdown");
             if (mDpmsHandler != null) mDpmsHandler.postDelayed(this::performFullShutdown, 120);
@@ -426,15 +440,23 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 runOnUiThread(() -> {
                     if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
                             && mSurfaceView.getHolder().getSurface().isValid()) {
-                        nativeSurfaceCreated(mDisplayID, mSurfaceView.getHolder().getSurface());
-                        scheduleForegroundRenderWake();
+                        Surface sf = mSurfaceView.getHolder().getSurface();
+                        mSurfaceView.getHolder().addCallback(this);
+                        nativeSurfaceCreated(mDisplayID, sf);
+                        int dpi = getResources().getConfiguration().densityDpi;
+                        nativeSurfaceChanged(mDisplayID, sf, dpi, 60.0f);
+                        nativeReconfigureInputDevice(mDisplayID, mSurfaceView.getWidth(), mSurfaceView.getHeight());
                     }
-                            });
+                });
+                long waitDeadline = android.os.SystemClock.uptimeMillis() + 15000L;
+                while (!nativeGetUiRunning() && android.os.SystemClock.uptimeMillis() < waitDeadline) {
+                    try { Thread.sleep(200); } catch (InterruptedException ignored) { break; }
+                }
+                mPowerTransitionInProgress = false;
+                runOnUiThread(this::scheduleForegroundRenderWake);
             } catch (Exception e) {
                 Log.e(TAG, "Failure rebooting container", e);
-            } finally {
                 mPowerTransitionInProgress = false;
-                runOnUiThread(this::drawLogs);
             }
         });
     }
@@ -519,6 +541,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
 
     @Override
     protected void onDestroy() {
+        if (mOrientationListener != null) mOrientationListener.disable();
         if (teardownExecutor != null) teardownExecutor.shutdownNow();
         super.onDestroy();
         if (mDpmsHandler != null) {
@@ -774,6 +797,9 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         super.onConfigurationChanged(newConfig);
         applyImmersiveSystemBars();
         if (mSurfaceView != null) mSurfaceView.requestLayout();
+        int rot = getDisplay() != null ? getDisplay().getRotation() : Surface.ROTATION_0;
+        int deg = (rot == Surface.ROTATION_90) ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
+        SettingsSocketServer.broadcastRotation(deg);
     }
 
     private void resetSurfaceChangeCache() {

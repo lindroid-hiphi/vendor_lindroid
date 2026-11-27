@@ -1,0 +1,14 @@
+[Unit]
+Description=Notify Lindroid Android Host of Container PowerOff
+DefaultDependencies=no
+After=user@1000.service graphical.target
+Before=shutdown.target umount.target final.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/bin/lindroid-power-notify poweroff
+
+[Install]
+WantedBy=multi-user.target
