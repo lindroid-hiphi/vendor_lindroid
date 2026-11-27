@@ -80,5 +80,13 @@
             android:noHistory="true"
             android:taskAffinity="cover.powerdialog"
             android:theme="@style/Theme.Material3.DayNight.Dialog.Alert" />
+        <service android:name=".LindroidNotificationListener"
+            android:label="Lindroid Notification Bridge"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

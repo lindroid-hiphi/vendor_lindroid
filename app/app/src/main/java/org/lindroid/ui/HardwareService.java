@@ -35,6 +35,7 @@ public class HardwareService extends Service {
     private ImeSocketServer imeSocketServer;
     private SettingsSocketServer settingsSocketServer;
     private FlashlightSocketServer flashlightSocketServer;
+    private NotificationSocketServer notificationSocketServer;
     private boolean started = false;
 
     public void setPowerActionListener(PowerSocketServer.PowerActionListener listener) {
@@ -132,6 +133,7 @@ public class HardwareService extends Service {
             imeSocketServer = new ImeSocketServer();
             settingsSocketServer = new SettingsSocketServer(this);
             flashlightSocketServer = new FlashlightSocketServer(this);
+            notificationSocketServer = new NotificationSocketServer(this);
         }
         startForeground(Constants.NOTIFICATION_ID,
                 new Notification.Builder(this, Constants.NOTIFICATION_CHANNEL_ID)
