@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+import socket, subprocess
+
+NL = chr(10)
+
+def notify_android(action: str) -> None:
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(2.0)
+            s.connect("/lindroid/power_socket")
+            s.sendall((action + NL).encode("ascii"))
+    except Exception:
+        pass
+
+proc = subprocess.Popen(
+    [
+        "dbus-monitor", "--session",
+        "type='method_call',interface='org.kde.Shutdown'"
+    ],
+    stdout=subprocess.PIPE,
+    text=True,
+    bufsize=1,
+)
+
+for line in proc.stdout:
+    if "member=logoutAndReboot" in line:
+        notify_android("reboot")
+    elif "member=logoutAndShutdown" in line or "member=logout" in line:
+        notify_android("poweroff")
