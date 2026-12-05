@@ -20,6 +20,8 @@ public class Constants {
     public static final String WIFI_SOCKET_PATH = "/data/lindroid/mnt/wifi_socket";
     public static final String BLUETOOTH_SOCKET_PATH = "/data/lindroid/mnt/bluetooth_socket";
     public static final String BIOMETRIC_SOCKET_PATH = "/data/lindroid/mnt/biometric_socket";
+
+    public static final String NFC_SOCKET_PATH = "/data/lindroid/mnt/nfc_socket";
     public static final String VOLUME_SOCKET_PATH = "/data/lindroid/mnt/volume_socket";
     public static final String CLIPBOARD_SOCKET_PATH = "/data/lindroid/mnt/clipboard_socket";
     public static final String IME_SOCKET_PATH = "/data/lindroid/mnt/ime_socket";

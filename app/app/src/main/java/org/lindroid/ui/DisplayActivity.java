@@ -539,11 +539,13 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         applyImmersiveSystemBars();
         mDpmsHandler.removeCallbacks(mDpmsOffRunnable);
         nativeSetAppForeground(mDisplayID, true);
+        if (mDisplayID == 0) NfcSocketServer.bindReaderMode(this, true);
         scheduleForegroundRenderWake();
     }
 
     @Override
     protected void onPause() {
+        if (mDisplayID == 0) NfcSocketServer.bindReaderMode(this, false);
         setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         super.onPause();
         mDpmsHandler.postDelayed(mDpmsOffRunnable, 1000);
