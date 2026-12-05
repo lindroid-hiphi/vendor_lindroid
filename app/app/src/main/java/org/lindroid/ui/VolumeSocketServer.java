@@ -33,7 +33,7 @@ public class VolumeSocketServer {
         f.addAction("android.media.VOLUME_CHANGED_ACTION");
         f.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
         this.context.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED);
-        executor.execute(this::listenLoop);
+        try { if (!executor.isShutdown()) executor.execute(this::listenLoop); } catch (Exception ignored) {}
     }
 
     private void listenLoop() {
@@ -49,7 +49,7 @@ public class VolumeSocketServer {
             while (isRunning) {
                 LocalSocket client = serverSocket.accept();
                 clients.add(client);
-                executor.execute(() -> handleClient(client));
+                try { if (!executor.isShutdown()) executor.execute(() -> handleClient(client)); } catch (Exception ignored) {}
             }
         } catch (ErrnoException | IOException e) {
             if (isRunning) Log.e(TAG, "Volume server error", e);

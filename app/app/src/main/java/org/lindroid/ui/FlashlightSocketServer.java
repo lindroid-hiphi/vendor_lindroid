@@ -60,7 +60,7 @@ public class FlashlightSocketServer {
         }
         this.torchCameraId = foundId;
         this.maxStrengthLevel = maxLvl;
-        executor.execute(this::listenLoop);
+        try { if (!executor.isShutdown()) executor.execute(this::listenLoop); } catch (Exception ignored) {}
     }
 
     private void listenLoop() {
@@ -76,7 +76,7 @@ public class FlashlightSocketServer {
             while (isRunning) {
                 LocalSocket c = serverSocket.accept();
                 clients.add(c);
-                executor.execute(() -> handleClient(c));
+                try { if (!executor.isShutdown()) executor.execute(() -> handleClient(c)); } catch (Exception ignored) {}
             }
         } catch (Exception e) { if (isRunning) Log.e(TAG, "Torch server error", e); }
     }

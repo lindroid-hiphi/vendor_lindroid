@@ -28,7 +28,7 @@ public class NotificationSocketServer {
     public NotificationSocketServer(Context context) {
         instance = this;
         ensureListenerEnabled(context.getApplicationContext());
-        executor.execute(this::listenLoop);
+        try { if (!executor.isShutdown()) executor.execute(this::listenLoop); } catch (Exception ignored) {}
     }
 
     private void ensureListenerEnabled(Context ctx) {
@@ -57,7 +57,7 @@ public class NotificationSocketServer {
             while (isRunning) {
                 LocalSocket c = serverSocket.accept();
                 clients.add(c);
-                executor.execute(() -> handleClient(c));
+                try { if (!executor.isShutdown()) executor.execute(() -> handleClient(c)); } catch (Exception ignored) {}
             }
         } catch (Exception e) { if (isRunning) Log.e(TAG, "Notification server error", e); }
     }

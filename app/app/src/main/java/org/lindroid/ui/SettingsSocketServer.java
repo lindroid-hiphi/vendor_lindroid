@@ -107,7 +107,17 @@ public class SettingsSocketServer {
             BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8));
             String line;
             while ((line = r.readLine()) != null) {
-                if ("GET".equalsIgnoreCase(line.trim())) { os.write(snap().getBytes(StandardCharsets.UTF_8)); os.flush(); }
+                String cmd = line.trim();
+                if ("GET".equalsIgnoreCase(cmd)) { os.write(snap().getBytes(StandardCharsets.UTF_8)); os.flush(); }
+                else if ("shutdown".equalsIgnoreCase(cmd) || "reboot".equalsIgnoreCase(cmd)) {
+                    final String extra = "shutdown".equalsIgnoreCase(cmd) ? "trigger_shutdown" : "trigger_reboot";
+                    main.post(() -> {
+                        Intent i = new Intent(ctx, DisplayActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        i.putExtra(extra, true);
+                        ctx.startActivity(i);
+                    });
+                }
             }
         } catch (IOException ignored) {
         } finally { clients.remove(c); try { c.close(); } catch (IOException ignored) {} }

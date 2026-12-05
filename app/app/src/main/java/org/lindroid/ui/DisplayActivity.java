@@ -79,6 +79,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private Handler mDpmsHandler;
     private Runnable mDpmsOffRunnable;
     private volatile boolean mPowerTransitionInProgress = false;
+    private final ContainerManager.LogUpdateListener mLogListener = this::onLogUpdated;
     private android.view.OrientationEventListener mOrientationListener;
     private int mLastBroadcastDeg = -1;
 
@@ -125,7 +126,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         sh.addCallback(this);
         mSurfaceView.setPointerIcon(PointerIcon.getSystemIcon(this, PointerIcon.TYPE_NULL));
 
-        ContainerManager.addLogUpdateListener(mContainerName, this::onLogUpdated);
+        ContainerManager.addLogUpdateListener(mContainerName, mLogListener);
         ContainerManager.startFetchingLogs(mContainerName);
         bindImeListener();
 
@@ -335,12 +336,12 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private void stopContainerWithHardKill(String target) {
         if (target == null) return;
         ContainerManager.stop(target);
-        long deadline = android.os.SystemClock.uptimeMillis() + 1000L;
+        long deadline = android.os.SystemClock.uptimeMillis() + 8000L;
         while (ContainerManager.isRunning(target) && android.os.SystemClock.uptimeMillis() < deadline) {
             try { Thread.sleep(150); } catch (InterruptedException ignored) { break; }
         }
         if (ContainerManager.isRunning(target)) {
-            Log.w(TAG, "Container " + target + " exceeded 1s stop timeout; forcing termination");
+            Log.w(TAG, "Container " + target + " exceeded 8s stop timeout; forcing termination");
             ContainerManager.stop(target);
             try { Thread.sleep(250); } catch (InterruptedException ignored) {}
         }
@@ -380,6 +381,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         new Thread(() -> {
             try {
                 stopService(new Intent(DisplayActivity.this, HardwareService.class));
+                if (target != null) ContainerManager.startFetchingLogs(target);
                 appendConsoleLine("Stopping container " + (target != null ? target : "") + "...");
                 stopContainerWithHardKill(target);
                 appendConsoleLine("Container stopped.");
@@ -394,8 +396,6 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                     }
                     nativeStopInputDevice(mDisplayID);
                     nativeDisplayDestroyed(mDisplayID);
-                    finishAndRemoveTask();
-                    finishAffinity();
                 });
                 try {
                     Class<?> sp = Class.forName("android.os.SystemProperties");
@@ -446,10 +446,12 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                             && mSurfaceView.getHolder().getSurface().isValid()) {
                         Surface sf = mSurfaceView.getHolder().getSurface();
                         mSurfaceView.getHolder().addCallback(this);
-                        nativeSurfaceCreated(mDisplayID, sf);
+                        int w = mSurfaceView.getWidth() > 0 ? mSurfaceView.getWidth() : getResources().getDisplayMetrics().widthPixels;
+                        int h = mSurfaceView.getHeight() > 0 ? mSurfaceView.getHeight() : getResources().getDisplayMetrics().heightPixels;
                         int dpi = getResources().getConfiguration().densityDpi;
+                        nativeSurfaceCreated(mDisplayID, sf);
                         nativeSurfaceChanged(mDisplayID, sf, dpi, 60.0f);
-                        nativeReconfigureInputDevice(mDisplayID, mSurfaceView.getWidth(), mSurfaceView.getHeight());
+                        nativeReconfigureInputDevice(mDisplayID, w, h);
                     }
                 });
                 long waitDeadline = android.os.SystemClock.uptimeMillis() + 15000L;
@@ -467,6 +469,8 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
 
     private void drawLogs() {
         if (nativeGetUiRunning() && !mPowerTransitionInProgress)
+            return;
+        if (mSurfaceView == null || mSurfaceView.getHolder() == null)
             return;
         Canvas canvas = mSurfaceView.getHolder().lockCanvas();
         if (canvas != null) {
@@ -570,7 +574,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 stopService(new Intent(this, HardwareService.class));
         }
         ContainerManager.stopFetchingLogs(mContainerName);
-        ContainerManager.removeLogUpdateListener(mContainerName, this::onLogUpdated);
+        ContainerManager.removeLogUpdateListener(mContainerName, mLogListener);
     }
 
     private void showPowerActionDialog() {

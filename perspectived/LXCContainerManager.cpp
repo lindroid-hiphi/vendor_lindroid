@@ -128,9 +128,14 @@ static bool stopContainer(const char* id) {
         return false;
     }
 
-    bool ret = !c->is_running(c) || c->shutdown(c, 1) || c->stop(c);
+    if (c->is_running(c)) {
+        pid_t initPid = c->init_pid(c);
+        if (initPid > 1) kill(initPid, SIGRTMIN + 21);
+    }
+    bool ret = !c->is_running(c) || c->shutdown(c, 3) || c->stop(c);
 
-    // Close and remove PTY
+    // Allow 350ms for Java log poller to drain final systemd stop lines before closing PTY
+    usleep(350000);
     auto it = containerLogFds.find(std::string(id));
     if (it != containerLogFds.end()) {
         close(it->second);
