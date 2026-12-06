@@ -180,7 +180,19 @@ public class TelephonySocketServer {
             else if (cmd.regionMatches(true, 0, "GET_CALENDAR", 0, 12)) return queryCalendar();
             else if (cmd.regionMatches(true, 0, "UPSERT_CONTACT ", 0, 15)) return upsertContact(cmd.substring(15).trim());
             else if (cmd.regionMatches(true, 0, "UPSERT_EVENT ", 0, 13)) return upsertEvent(cmd.substring(13).trim());
-            else if (cmd.regionMatches(true, 0, "GET_ALARMS", 0, 10)) return queryAlarms();
+            else if (cmd.regionMatches(true, 0, "DTMF ", 0, 5)) {
+                String d = cmd.substring(5).trim();
+                if (!d.isEmpty()) playDtmfChar(d.charAt(0));
+                return new JSONObject().put("ok", true).toString();
+            } else if (cmd.regionMatches(true, 0, "CALL_MUTE ", 0, 10) && audio != null) {
+                boolean mute = "1".equals(cmd.substring(10).trim());
+                audio.setMicrophoneMute(mute);
+                return new JSONObject().put("ok", true).put("muted", mute).toString();
+            } else if (cmd.regionMatches(true, 0, "SPEAKER ", 0, 8) && audio != null) {
+                boolean spk = "1".equals(cmd.substring(8).trim());
+                audio.setSpeakerphoneOn(spk);
+                return new JSONObject().put("ok", true).put("speaker", spk).toString();
+            } else if (cmd.regionMatches(true, 0, "GET_ALARMS", 0, 10)) return queryAlarms();
             else if (cmd.regionMatches(true, 0, "SET_ALARM ", 0, 10)) return setAlarm(cmd.substring(10).trim());
         } catch (Exception e) { return "{\"ok\":false}"; }
         return "{\"ok\":false}";
@@ -438,13 +450,53 @@ public class TelephonySocketServer {
                     }
                 }
             }
+            String mmsSender = queryMmsSender(latest);
             JSONObject o = new JSONObject().put("event", "MMS_RECEIVED").put("id", latest)
+                    .put("sender", mmsSender).put("name", lookupContact(mmsSender))
+                    .put("date", System.currentTimeMillis())
                     .put("text", text.toString()).put("attachments", files);
             byte[] msg = (o.toString() + (char) 10).getBytes(StandardCharsets.UTF_8);
             for (LocalSocket c : clients) {
                 try { OutputStream os = c.getOutputStream(); os.write(msg); os.flush(); } catch (Exception ignored) {}
             }
         } catch (Exception ignored) {}
+    }
+
+    private void playDtmfChar(char ch) {
+        int tone = -1;
+        switch (Character.toUpperCase(ch)) {
+            case '0': tone = android.media.ToneGenerator.TONE_DTMF_0; break;
+            case '1': tone = android.media.ToneGenerator.TONE_DTMF_1; break;
+            case '2': tone = android.media.ToneGenerator.TONE_DTMF_2; break;
+            case '3': tone = android.media.ToneGenerator.TONE_DTMF_3; break;
+            case '4': tone = android.media.ToneGenerator.TONE_DTMF_4; break;
+            case '5': tone = android.media.ToneGenerator.TONE_DTMF_5; break;
+            case '6': tone = android.media.ToneGenerator.TONE_DTMF_6; break;
+            case '7': tone = android.media.ToneGenerator.TONE_DTMF_7; break;
+            case '8': tone = android.media.ToneGenerator.TONE_DTMF_8; break;
+            case '9': tone = android.media.ToneGenerator.TONE_DTMF_9; break;
+            case '*': tone = android.media.ToneGenerator.TONE_DTMF_S; break;
+            case '#': tone = android.media.ToneGenerator.TONE_DTMF_P; break;
+        }
+        if (tone >= 0) {
+            try {
+                android.media.ToneGenerator tg = new android.media.ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80);
+                tg.startTone(tone, 180);
+                new Handler(Looper.getMainLooper()).postDelayed(tg::release, 250);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private String queryMmsSender(long mid) {
+        try (Cursor c = ctx.getContentResolver().query(
+                Uri.parse("content://mms/" + mid + "/addr"),
+                new String[]{"address"}, "type=137", null, null)) {
+            if (c != null && c.moveToFirst()) {
+                String addr = c.getString(0);
+                if (addr != null && !"insert-address-token".equals(addr)) return addr;
+            }
+        } catch (Exception ignored) {}
+        return "";
     }
 
     public void stopServer() {
