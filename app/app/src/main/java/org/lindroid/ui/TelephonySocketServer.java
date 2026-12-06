@@ -176,8 +176,58 @@ public class TelephonySocketServer {
                 }
             } else if (cmd.regionMatches(true, 0, "GET_CALLS", 0, 9)) return queryCallLog(25);
             else if (cmd.regionMatches(true, 0, "GET_SMS", 0, 7)) return querySmsLog(25);
+            else if (cmd.regionMatches(true, 0, "GET_CONTACTS", 0, 12)) return queryContacts();
         } catch (Exception e) { return "{\"ok\":false}"; }
         return "{\"ok\":false}";
+    }
+
+    private String queryContacts() throws Exception {
+        java.util.Map<String, JSONObject> map = new java.util.LinkedHashMap<>();
+        try (Cursor c = ctx.getContentResolver().query(
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{
+                    ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER
+                },
+                null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")) {
+            while (c != null && c.moveToNext()) {
+                String id = c.getString(0) != null ? c.getString(0) : "";
+                String name = c.getString(1) != null ? c.getString(1) : "";
+                String num = c.getString(2) != null ? c.getString(2) : "";
+                JSONObject item = map.get(id);
+                if (item == null) {
+                    item = new JSONObject().put("id", id).put("name", name)
+                            .put("phones", new JSONArray()).put("emails", new JSONArray());
+                    map.put(id, item);
+                }
+                if (!num.isEmpty()) item.getJSONArray("phones").put(num);
+            }
+        }
+        try (Cursor c = ctx.getContentResolver().query(
+                ContactsContract.CommonDataKinds.Email.CONTENT_URI,
+                new String[]{
+                    ContactsContract.CommonDataKinds.Email.CONTACT_ID,
+                    ContactsContract.CommonDataKinds.Email.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Email.ADDRESS
+                },
+                null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                String id = c.getString(0) != null ? c.getString(0) : "";
+                String name = c.getString(1) != null ? c.getString(1) : "";
+                String email = c.getString(2) != null ? c.getString(2) : "";
+                JSONObject item = map.get(id);
+                if (item == null) {
+                    item = new JSONObject().put("id", id).put("name", name)
+                            .put("phones", new JSONArray()).put("emails", new JSONArray());
+                    map.put(id, item);
+                }
+                if (!email.isEmpty()) item.getJSONArray("emails").put(email);
+            }
+        }
+        JSONArray arr = new JSONArray();
+        for (JSONObject obj : map.values()) arr.put(obj);
+        return new JSONObject().put("event", "CONTACTS").put("items", arr).toString();
     }
 
     private String queryCallLog(int limit) throws Exception {

@@ -1,0 +1,6 @@
+[Unit]
+Description=Sync Android Contacts to KDE vCard Directory
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lindroid-contacts-sync

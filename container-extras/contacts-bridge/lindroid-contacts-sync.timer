@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic Android Contacts Sync
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=15min
+Unit=lindroid-contacts-sync.service
+
+[Install]
+WantedBy=timers.target
