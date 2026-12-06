@@ -1,0 +1,11 @@
+[Unit]
+Description=Lindroid Android Media Session MPRIS2 Bridge
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/local/bin/lindroid-mpris.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

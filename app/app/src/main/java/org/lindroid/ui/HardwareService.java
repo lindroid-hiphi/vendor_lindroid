@@ -31,6 +31,8 @@ public class HardwareService extends Service {
     private BluetoothSocketServer bluetoothSocketServer;
     private BiometricSocketServer biometricSocketServer;
     private NfcSocketServer nfcSocketServer;
+    private ShareSocketServer shareSocketServer;
+    private MediaSocketServer mediaSocketServer;
     private VolumeSocketServer volumeSocketServer;
     private ClipboardSocketServer clipboardSocketServer;
     private ImeSocketServer imeSocketServer;
@@ -131,6 +133,8 @@ public class HardwareService extends Service {
             bluetoothSocketServer = new BluetoothSocketServer(this);
             biometricSocketServer = new BiometricSocketServer(this);
             nfcSocketServer = new NfcSocketServer(this);
+            shareSocketServer = new ShareSocketServer(this);
+            mediaSocketServer = new MediaSocketServer(this);
             volumeSocketServer = new VolumeSocketServer(this);
             clipboardSocketServer = new ClipboardSocketServer(this);
             imeSocketServer = new ImeSocketServer();
@@ -201,6 +205,14 @@ public class HardwareService extends Service {
         if (nfcSocketServer != null) {
             nfcSocketServer.stopServer();
             nfcSocketServer = null;
+        }
+        if (shareSocketServer != null) {
+            shareSocketServer.stopServer();
+            shareSocketServer = null;
+        }
+        if (mediaSocketServer != null) {
+            mediaSocketServer.stopServer();
+            mediaSocketServer = null;
         }
         instance = null;
         // these don't explode if display 0 doesn't exist

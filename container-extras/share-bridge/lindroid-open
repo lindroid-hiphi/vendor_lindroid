@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+import json, socket, sys
+SOCK = "/lindroid/share_socket"
+if len(sys.argv) < 2:
+    print("Usage: lindroid-open <uri>", file=sys.stderr); sys.exit(1)
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+    s.settimeout(5.0); s.connect(SOCK)
+    s.sendall(("open " + sys.argv[1] + "\n").encode())
+    res = json.loads(s.recv(4096).decode().strip() or "{}")
+print(json.dumps(res))
+sys.exit(0 if res.get("ok") else 1)

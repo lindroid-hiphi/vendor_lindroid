@@ -1,0 +1,11 @@
+[Unit]
+Description=Lindroid Android Share Sheet Notification Bridge
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/local/bin/lindroid-share-watch
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

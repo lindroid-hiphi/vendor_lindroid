@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+import json, os, shutil, socket, sys
+SOCK, SHARED = "/lindroid/share_socket", "/lindroid/shared"
+if len(sys.argv) < 2:
+    print("Usage: lindroid-share <file_or_text>", file=sys.stderr); sys.exit(1)
+arg = " ".join(sys.argv[1:])
+if os.path.isfile(arg):
+    os.makedirs(SHARED, exist_ok=True)
+    dst = os.path.join(SHARED, os.path.basename(arg))
+    if os.path.abspath(arg) != os.path.abspath(dst):
+        shutil.copy2(arg, dst)
+    cmd = "share_file " + dst
+else:
+    cmd = "share_text " + arg
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+    s.settimeout(5.0); s.connect(SOCK)
+    s.sendall((cmd + "\n").encode())
+    res = json.loads(s.recv(4096).decode().strip() or "{}")
+print(json.dumps(res))
+sys.exit(0 if res.get("ok") else 1)
