@@ -60,7 +60,7 @@ public class WifiSocketServer {
 
                 while (isRunning) {
                     LocalSocket client = serverSocket.accept();
-                    clientExecutor.execute(() -> handleClient(client));
+                    try { if (!clientExecutor.isShutdown()) clientExecutor.execute(() -> handleClient(client)); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
                 }
             } catch (ErrnoException | IOException e) {
                 if (isRunning) {

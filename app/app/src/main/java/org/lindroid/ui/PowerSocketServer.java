@@ -62,8 +62,8 @@ public class PowerSocketServer {
                 updateBatteryFromIntent(sticky);
             }
         }
-        acceptExecutor.execute(this::listenLoop);
-        acceptExecutor.execute(this::pollBatteryLoop);
+        try { if (!acceptExecutor.isShutdown()) acceptExecutor.execute(this::listenLoop); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
+        try { if (!acceptExecutor.isShutdown()) acceptExecutor.execute(this::pollBatteryLoop); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     private void listenLoop() {
@@ -84,7 +84,7 @@ public class PowerSocketServer {
             while (isRunning) {
                 LocalSocket client = serverSocket.accept();
                 clients.add(client);
-                acceptExecutor.execute(() -> handleClient(client));
+                try { if (!acceptExecutor.isShutdown()) acceptExecutor.execute(() -> handleClient(client)); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
             }
         } catch (ErrnoException | IOException e) {
             if (isRunning) {
@@ -96,8 +96,6 @@ public class PowerSocketServer {
     private void handleClient(LocalSocket client) {
         try {
             OutputStream os = client.getOutputStream();
-            os.write(lastBatLine.getBytes(StandardCharsets.UTF_8));
-            os.flush();
             BufferedReader reader = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
             String line;
             while ((line = reader.readLine()) != null) {
@@ -106,14 +104,18 @@ public class PowerSocketServer {
                 if ("GET".equalsIgnoreCase(action)) {
                     os.write(lastBatLine.getBytes(StandardCharsets.UTF_8));
                     os.flush();
-                } else if ("SLEEP".equalsIgnoreCase(action) || "SUSPEND".equalsIgnoreCase(action)) {
-                    triggerAndroidSleep();
+                } else if ("CONTAINER_SLEEP".equalsIgnoreCase(action) || "SLEEP".equalsIgnoreCase(action) || "SUSPEND".equalsIgnoreCase(action)) {
+                    Log.i(TAG, "Received container sleep over socket: " + action);
+                    PowerActionListener cb = listener;
+                    if (cb != null) cb.onPowerAction("sleep"); else DisplayActivity.dispatchPowerAction("sleep");
                 } else {
                     Log.i(TAG, "Received power action over socket: " + action);
                     try { client.close(); } catch (IOException ignored) {}
                     PowerActionListener cb = listener;
                     if (cb != null) {
                         cb.onPowerAction(action);
+                    } else {
+                        DisplayActivity.dispatchPowerAction(action);
                     }
                     break;
                 }

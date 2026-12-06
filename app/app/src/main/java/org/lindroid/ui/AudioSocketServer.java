@@ -64,8 +64,8 @@ public class AudioSocketServer {
                         LocalSocket clientSocket = serverSocket.accept();
                         Log.i(TAG, "Accepted client");
 
-                        clientExecutor.execute(() -> handleClient(clientSocket));
-                        audioExecutor.execute(() -> sendMicDataToSocket(clientSocket));
+                        try { if (!clientExecutor.isShutdown()) clientExecutor.execute(() -> handleClient(clientSocket)); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
+                        try { if (!audioExecutor.isShutdown()) audioExecutor.execute(() -> sendMicDataToSocket(clientSocket)); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
                     }
                 } catch (ErrnoException e) {
                     Log.e(TAG, "Error setting up server socket", e);

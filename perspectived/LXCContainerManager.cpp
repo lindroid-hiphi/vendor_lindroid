@@ -90,6 +90,11 @@ static bool startContainer(const char* id, bool capture_output) {
             goto out;
         }
 
+        {
+            std::string cgPath = std::string("/sys/fs/cgroup/lxc.payload.") + id + "/cgroup.freeze";
+            chown(cgPath.c_str(), 1000, 1000);
+            chmod(cgPath.c_str(), 0664);
+        }
         ALOGD_IF(DEBUG, "desktop GO!");
         ALOGD_IF(DEBUG, "container state: %s", c->state(c));
         ALOGD_IF(DEBUG, "container PID: %d", c->init_pid(c));

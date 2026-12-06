@@ -74,7 +74,7 @@ public class TelephonySocketServer {
         if (telephony != null) telephony.listen(phoneListener, PhoneStateListener.LISTEN_CALL_STATE);
         ctx.registerReceiver(smsReceiver, new IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION), Context.RECEIVER_EXPORTED);
         ctx.getContentResolver().registerContentObserver(Uri.parse("content://mms-sms/"), true, mmsObserver);
-        exec.execute(this::listenLoop);
+        try { if (!exec.isShutdown()) exec.execute(this::listenLoop); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     private void handleDialerSuppression(int state) {
@@ -117,7 +117,7 @@ public class TelephonySocketServer {
             while (running) {
                 LocalSocket c = serverSocket.accept();
                 clients.add(c);
-                exec.execute(() -> handleClient(c));
+                try { if (!exec.isShutdown()) exec.execute(() -> handleClient(c)); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
             }
         } catch (Exception e) { if (running) Log.e(TAG, "Telephony server error", e); }
     }

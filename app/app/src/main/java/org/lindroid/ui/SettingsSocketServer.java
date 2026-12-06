@@ -46,7 +46,7 @@ public class SettingsSocketServer {
                 ctx.registerComponentCallbacks(cfgCb);
             } catch (Exception e) { Log.w(TAG, "Observer error", e); }
         });
-        exec.execute(this::listenLoop);
+        try { if (!exec.isShutdown()) exec.execute(this::listenLoop); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     public static void broadcastRotation(int deg) {
@@ -72,7 +72,7 @@ public class SettingsSocketServer {
             while (running) {
                 LocalSocket c = server.accept();
                 clients.add(c);
-                exec.execute(() -> handleClient(c));
+                try { if (!exec.isShutdown()) exec.execute(() -> handleClient(c)); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
             }
         } catch (ErrnoException | IOException e) { if (running) Log.e(TAG, "Settings error", e); }
     }

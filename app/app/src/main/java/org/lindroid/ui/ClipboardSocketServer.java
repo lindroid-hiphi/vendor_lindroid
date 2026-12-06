@@ -30,8 +30,8 @@ public class ClipboardSocketServer {
                 if (init != null) lastText = init;
             }
         });
-        exec.execute(this::listenLoop);
-        exec.execute(this::pollClipLoop);
+        try { if (!exec.isShutdown()) exec.execute(this::listenLoop); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
+        try { if (!exec.isShutdown()) exec.execute(this::pollClipLoop); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     private void pollClipLoop() {
@@ -58,7 +58,7 @@ public class ClipboardSocketServer {
             while (running) {
                 LocalSocket c = server.accept();
                 clients.add(c);
-                exec.execute(() -> handleClient(c));
+                try { if (!exec.isShutdown()) exec.execute(() -> handleClient(c)); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
             }
         } catch (ErrnoException | IOException e) { if (running) Log.e(TAG, "Clipboard error", e); }
     }

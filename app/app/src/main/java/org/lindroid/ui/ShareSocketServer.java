@@ -60,7 +60,7 @@ public class ShareSocketServer {
                 while (isRunning) {
                     LocalSocket client = serverSocket.accept();
                     clients.add(client);
-                    clientExecutor.execute(() -> handleClient(client));
+                    try { if (isRunning && !clientExecutor.isShutdown()) clientExecutor.execute(() -> handleClient(client)); else client.close(); } catch (Exception ignored) { try { client.close(); } catch (IOException ignored2) {} }
                 }
             } catch (ErrnoException | IOException e) {
                 if (isRunning) Log.e(TAG, "Share socket server error", e);
@@ -139,8 +139,8 @@ public class ShareSocketServer {
         instance = null;
         for (LocalSocket c : clients) { try { c.close(); } catch (IOException ignored) {} }
         clients.clear();
+        if (serverSocket != null) { try { serverSocket.close(); } catch (IOException ignored) {} }
         acceptExecutor.shutdownNow();
         clientExecutor.shutdownNow();
-        if (serverSocket != null) { try { serverSocket.close(); } catch (IOException ignored) {} }
     }
 }

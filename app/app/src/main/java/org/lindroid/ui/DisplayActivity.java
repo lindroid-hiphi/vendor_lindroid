@@ -130,6 +130,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         ContainerManager.addLogUpdateListener(mContainerName, mLogListener);
         ContainerManager.startFetchingLogs(mContainerName);
         bindImeListener();
+        bindPowerActionListener();
 
         backCallback = new OnBackPressedCallback(true) {
             @Override
@@ -368,13 +369,29 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         else mDpmsHandler.postDelayed(this::bindImeListener, 300);
     }
 
+    public static void dispatchPowerAction(String action) {
+        DisplayActivity inst = activeInstance;
+        if (inst == null) return;
+        inst.runOnUiThread(() -> {
+            if ("reboot".equalsIgnoreCase(action)) {
+                inst.performInWindowReboot();
+            } else if ("sleep".equalsIgnoreCase(action)) {
+                inst.performContainerSleep();
+            } else {
+                inst.performFullShutdown();
+            }
+        });
+    }
+
     private void bindPowerActionListener() {
         if (mDisplayID != 0) return;
         HardwareService svc = HardwareService.getInstance();
         if (svc != null) {
             svc.setPowerActionListener(action -> runOnUiThread(() -> {
-                if ("reboot".equals(action)) {
+                if ("reboot".equalsIgnoreCase(action)) {
                     performInWindowReboot();
+                } else if ("sleep".equalsIgnoreCase(action)) {
+                    performContainerSleep();
                 } else {
                     performFullShutdown();
                 }
@@ -416,6 +433,25 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             }
             drawLogs();
         });
+    }
+
+    private void setContainerFrozen(String target, boolean freeze) {
+        if (target == null || target.isEmpty()) return;
+        java.io.File cg = new java.io.File("/sys/fs/cgroup/lxc.payload." + target + "/cgroup.freeze");
+        if (!cg.exists()) cg = new java.io.File("/sys/fs/cgroup/freezer/lxc.payload." + target + "/freezer.state");
+        if (!cg.exists()) return;
+        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(cg)) {
+            String val = cg.getName().equals("cgroup.freeze") ? (freeze ? "1" : "0") : (freeze ? "FROZEN" : "THAWED");
+            fos.write(val.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            Log.w(TAG, "Failed setting container freeze=" + freeze + " for " + target, e);
+        }
+    }
+
+    private void performContainerSleep() {
+        final String target = mContainerName != null ? mContainerName : ContainerManager.isAtLeastOneRunning();
+        setContainerFrozen(target, true);
+        moveTaskToBack(true);
     }
 
     private void performFullShutdown() {
@@ -467,53 +503,37 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             displayedLogs.add(getString(R.string.rebooting_container));
             scrollOffset = 0;
         }
-        ContainerManager.clearLogBuffer(target);
         rebuildDisplaySurface();
         drawLogs();
         teardownExecutor.execute(() -> {
             try {
-                appendConsoleLine("Stopping Lindroid services...");
-                stopService(new Intent(DisplayActivity.this, HardwareService.class));
+                if (target != null) ContainerManager.startFetchingLogs(target);
                 appendConsoleLine("Stopping container " + (target != null ? target : "") + "...");
                 stopContainerWithHardKill(target);
-                runOnUiThread(() -> {
-                    if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
-                            && mSurfaceView.getHolder().getSurface().isValid()) {
-                        nativeSurfaceDestroyed(mDisplayID, mSurfaceView.getHolder().getSurface());
-                    }
-                    nativeStopInputDevice(mDisplayID);
-                    nativeDisplayDestroyed(mDisplayID);
-                    resetSurfaceChangeCache();
-                });
+                appendConsoleLine("Container stopped.");
                 Thread.sleep(250);
                 appendConsoleLine("Starting container " + (target != null ? target : "") + "...");
-                startForegroundService(new Intent(DisplayActivity.this, HardwareService.class));
                 if (target != null) {
                     ContainerManager.start(target);
                     ContainerManager.startFetchingLogs(target);
                 }
                 runOnUiThread(() -> {
+                    bindImeListener();
+                    bindPowerActionListener();
                     if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
                             && mSurfaceView.getHolder().getSurface().isValid()) {
-                        Surface sf = mSurfaceView.getHolder().getSurface();
-                        mSurfaceView.getHolder().addCallback(this);
-                        int w = mSurfaceView.getWidth() > 0 ? mSurfaceView.getWidth() : getResources().getDisplayMetrics().widthPixels;
-                        int h = mSurfaceView.getHeight() > 0 ? mSurfaceView.getHeight() : getResources().getDisplayMetrics().heightPixels;
-                        int dpi = getResources().getConfiguration().densityDpi;
-                        nativeSurfaceCreated(mDisplayID, sf);
-                        nativeSurfaceChanged(mDisplayID, sf, dpi, 60.0f);
-                        nativeReconfigureInputDevice(mDisplayID, w, h);
+                        nativeSurfaceCreated(mDisplayID, mSurfaceView.getHolder().getSurface());
+                        scheduleForegroundRenderWake();
                     }
                 });
-                long waitDeadline = android.os.SystemClock.uptimeMillis() + 15000L;
-                while (!nativeGetUiRunning() && android.os.SystemClock.uptimeMillis() < waitDeadline) {
-                    try { Thread.sleep(200); } catch (InterruptedException ignored) { break; }
-                }
-                mPowerTransitionInProgress = false;
-                runOnUiThread(this::scheduleForegroundRenderWake);
             } catch (Exception e) {
                 Log.e(TAG, "Failure rebooting container", e);
+            } finally {
                 mPowerTransitionInProgress = false;
+                runOnUiThread(() -> {
+                    drawLogs();
+                    scheduleForegroundRenderWake();
+                });
             }
         });
     }
@@ -586,6 +606,10 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     @Override
     protected void onResume() {
         super.onResume();
+        if (mContainerName != null) {
+            final String target = mContainerName;
+            new Thread(() -> setContainerFrozen(target, false), "LindroidThaw").start();
+        }
         setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         applyImmersiveSystemBars();
         mDpmsHandler.removeCallbacks(mDpmsOffRunnable);
@@ -779,6 +803,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     @Override
     public void surfaceCreated(@NonNull SurfaceHolder holder) {
         if (mPowerTransitionInProgress) {
+            holder.addCallback(this);
             drawLogs();
             return;
         }
@@ -855,8 +880,6 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 nativeSurfaceDestroyed(mDisplayID, oldSurface);
             }
         }
-        nativeDisplayDestroyed(mDisplayID);
-        nativeStopInputDevice(mDisplayID);
         resetSurfaceChangeCache();
         FrameLayout root = new FrameLayout(this);
         mSurfaceView = new SurfaceView(this);

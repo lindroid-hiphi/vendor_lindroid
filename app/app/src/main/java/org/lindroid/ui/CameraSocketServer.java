@@ -84,8 +84,7 @@ public class CameraSocketServer {
         this.lensFacing = lensFacing;
         this.socketPath = socketPath;
 
-        sendExecutor.execute(this::sendLoop);
-
+        try { if (!sendExecutor.isShutdown()) sendExecutor.execute(this::sendLoop); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
         acceptExecutor.execute(() -> {
             try {
                 File socketFile = new File(socketPath);

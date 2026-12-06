@@ -34,7 +34,7 @@ public class ImeSocketServer {
                 running = true;
                 while (running) {
                     LocalSocket c = server.accept();
-                    exec.execute(() -> handleClient(c));
+                    try { if (!exec.isShutdown()) exec.execute(() -> handleClient(c)); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
                 }
             } catch (ErrnoException | IOException e) { if (running) Log.e(TAG, "IME error", e); }
         });

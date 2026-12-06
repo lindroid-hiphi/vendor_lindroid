@@ -61,7 +61,7 @@ public class NfcSocketServer {
 
                 while (isRunning) {
                     LocalSocket client = serverSocket.accept();
-                    clientExecutor.execute(() -> handleClient(client));
+                    try { if (isRunning && !clientExecutor.isShutdown()) clientExecutor.execute(() -> handleClient(client)); else client.close(); } catch (Exception ignored) { try { client.close(); } catch (IOException ignored2) {} }
                 }
             } catch (ErrnoException | IOException e) {
                 if (isRunning) Log.e(TAG, "NFC socket server error", e);
@@ -190,10 +190,10 @@ public class NfcSocketServer {
 
     public void stopServer() {
         isRunning = false;
-        acceptExecutor.shutdownNow();
-        clientExecutor.shutdownNow();
         if (serverSocket != null) {
             try { serverSocket.close(); } catch (IOException ignored) {}
         }
+        acceptExecutor.shutdownNow();
+        clientExecutor.shutdownNow();
     }
 }
