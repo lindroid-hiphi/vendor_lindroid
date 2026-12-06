@@ -80,6 +80,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private Runnable mDpmsOffRunnable;
     private volatile boolean mPowerTransitionInProgress = false;
     private volatile boolean mBlockSurfaceAttach = false;
+    private volatile long mLastWakeTimeMs = 0L;
     private final ContainerManager.LogUpdateListener mLogListener = this::onLogUpdated;
     private android.view.OrientationEventListener mOrientationListener;
     private int mLastBroadcastDeg = -1;
@@ -468,6 +469,9 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     }
 
     private void performContainerSleep() {
+        if (android.os.SystemClock.uptimeMillis() - mLastWakeTimeMs < 1500L) {
+            return;
+        }
         final String target = mContainerName != null ? mContainerName : ContainerManager.isAtLeastOneRunning();
         setContainerFrozen(target, true);
         moveTaskToBack(true);
@@ -645,6 +649,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     protected void onResume() {
         super.onResume();
         if (mContainerName != null) {
+            mLastWakeTimeMs = android.os.SystemClock.uptimeMillis();
             final String target = mContainerName;
             new Thread(() -> setContainerFrozen(target, false), "LindroidThaw").start();
         }

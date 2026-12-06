@@ -35,11 +35,17 @@ class LauncherActivity : Activity() {
 	private val scope = CoroutineScope(Dispatchers.Default)
 	private var mNewName: String? = null
 
+	override fun onNewIntent(intent: Intent) {
+		super.onNewIntent(intent)
+		if (DisplayActivity.bringActiveTaskToFront(this)) {
+			android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ finish() }, 180)
+		}
+	}
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		if (DisplayActivity.bringActiveTaskToFront(this)) {
-			overridePendingTransition(0, 0)
-			finish()
+			android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ finish() }, 180)
 			return
 		}
 		scope.launch {
@@ -56,6 +62,14 @@ class LauncherActivity : Activity() {
 						.show()
 				}
 			} else {
+				java.io.File("/sys/fs/cgroup").listFiles()?.forEach { dir ->
+					if (dir.name.startsWith("lxc.payload.")) {
+						val cg = java.io.File(dir, "cgroup.freeze")
+						if (cg.exists()) {
+							try { cg.writeText("0") } catch (_: Exception) {}
+						}
+					}
+				}
 				val runningContainer = ContainerManager.isAtLeastOneRunning()
 				withContext(Dispatchers.Main) {
 					setContentView(R.layout.launcher)
