@@ -153,6 +153,14 @@ public class HardwareService extends Service {
         return START_NOT_STICKY;
     }
 
+    public synchronized void restartPowerSocketServer() {
+        if (powerSocketServer != null) {
+            powerSocketServer.stopServer();
+            powerSocketServer = null;
+        }
+        powerSocketServer = new PowerSocketServer(this);
+    }
+
     @Nullable
     @Override
     public IBinder onBind(Intent intent) {

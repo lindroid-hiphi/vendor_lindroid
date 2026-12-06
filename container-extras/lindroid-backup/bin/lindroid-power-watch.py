@@ -54,6 +54,10 @@ def on_msg(conn, msg):
             with lock:
                 intent[0] = "poweroff"
             trace("-> intent set to poweroff")
+        elif member.startswith("Suspend") or member.startswith("Hibernate"):
+            notify_android("CONTAINER_SLEEP")
+        elif member.startswith("Suspend") or member.startswith("Hibernate"):
+            notify_android("CONTAINER_SLEEP")
     return dbus.lowlevel.HANDLER_RESULT_HANDLED
 
 mon_bus.add_message_filter(on_msg)

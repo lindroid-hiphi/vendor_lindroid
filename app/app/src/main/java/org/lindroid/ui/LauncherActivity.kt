@@ -37,6 +37,11 @@ class LauncherActivity : Activity() {
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		if (DisplayActivity.bringActiveTaskToFront(this)) {
+			overridePendingTransition(0, 0)
+			finish()
+			return
+		}
 		scope.launch {
 			if (!ContainerManager.isPerspectiveAvailable()) {
 				withContext(Dispatchers.Main) {

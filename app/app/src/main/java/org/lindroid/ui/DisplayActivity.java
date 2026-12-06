@@ -79,6 +79,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private Handler mDpmsHandler;
     private Runnable mDpmsOffRunnable;
     private volatile boolean mPowerTransitionInProgress = false;
+    private volatile boolean mBlockSurfaceAttach = false;
     private final ContainerManager.LogUpdateListener mLogListener = this::onLogUpdated;
     private android.view.OrientationEventListener mOrientationListener;
     private int mLastBroadcastDeg = -1;
@@ -369,6 +370,15 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         else mDpmsHandler.postDelayed(this::bindImeListener, 300);
     }
 
+    public static boolean bringActiveTaskToFront(android.content.Context ctx) {
+        DisplayActivity inst = activeInstance;
+        if (inst == null || inst.isFinishing() || inst.isDestroyed()) return false;
+        Intent resumeIntent = new Intent(ctx, DisplayActivity.class);
+        resumeIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        ctx.startActivity(resumeIntent);
+        return true;
+    }
+
     public static void dispatchPowerAction(String action) {
         DisplayActivity inst = activeInstance;
         if (inst == null) return;
@@ -425,6 +435,15 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         return true;
     }
 
+    private final Runnable mConsoleTicker = new Runnable() {
+        @Override
+        public void run() {
+            if (!mPowerTransitionInProgress) return;
+            drawLogs();
+            if (mHandler != null) mHandler.postDelayed(this, 60);
+        }
+    };
+
     private void appendConsoleLine(String line) {
         runOnUiThread(() -> {
             synchronized (displayedLogs) {
@@ -471,6 +490,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 if (target != null) ContainerManager.startFetchingLogs(target);
                 appendConsoleLine("Stopping container " + (target != null ? target : "") + "...");
                 stopContainerWithHardKill(target);
+                if (target != null) ContainerManager.stopFetchingLogs(target);
                 appendConsoleLine("Container stopped.");
                 try { Thread.sleep(200); } catch (InterruptedException ignored) {}
             } catch (Exception e) {
@@ -503,8 +523,14 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             displayedLogs.add(getString(R.string.rebooting_container));
             scrollOffset = 0;
         }
+        mBlockSurfaceAttach = true;
+        nativeSetAppForeground(mDisplayID, false);
         rebuildDisplaySurface();
         drawLogs();
+        if (mHandler != null) {
+            mHandler.removeCallbacks(mConsoleTicker);
+            mHandler.postDelayed(mConsoleTicker, 50);
+        }
         teardownExecutor.execute(() -> {
             try {
                 if (target != null) ContainerManager.startFetchingLogs(target);
@@ -518,19 +544,31 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                     ContainerManager.startFetchingLogs(target);
                 }
                 runOnUiThread(() -> {
+                    mBlockSurfaceAttach = false;
                     bindImeListener();
                     bindPowerActionListener();
+                    nativeSetAppForeground(mDisplayID, true);
                     if (mSurfaceView != null && mSurfaceView.getHolder().getSurface() != null
                             && mSurfaceView.getHolder().getSurface().isValid()) {
-                        nativeSurfaceCreated(mDisplayID, mSurfaceView.getHolder().getSurface());
+                        Surface sf = mSurfaceView.getHolder().getSurface();
+                        int w = mSurfaceView.getWidth() > 0 ? mSurfaceView.getWidth() : getResources().getDisplayMetrics().widthPixels;
+                        int h = mSurfaceView.getHeight() > 0 ? mSurfaceView.getHeight() : getResources().getDisplayMetrics().heightPixels;
+                        int dpi = getResources().getConfiguration().densityDpi;
+                        resetSurfaceChangeCache();
+                        nativeSurfaceCreated(mDisplayID, sf);
+                        nativeSurfaceChanged(mDisplayID, sf, dpi, 60.0f);
+                        nativeReconfigureInputDevice(mDisplayID, w, h);
                         scheduleForegroundRenderWake();
                     }
                 });
             } catch (Exception e) {
                 Log.e(TAG, "Failure rebooting container", e);
             } finally {
-                mPowerTransitionInProgress = false;
                 runOnUiThread(() -> {
+                    mBlockSurfaceAttach = false;
+                    mPowerTransitionInProgress = false;
+                    if (mHandler != null) mHandler.removeCallbacks(mConsoleTicker);
+                    nativeSetAppForeground(mDisplayID, true);
                     drawLogs();
                     scheduleForegroundRenderWake();
                 });
@@ -802,6 +840,10 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
 
     @Override
     public void surfaceCreated(@NonNull SurfaceHolder holder) {
+        if (mBlockSurfaceAttach) {
+            drawLogs();
+            return;
+        }
         if (mPowerTransitionInProgress) {
             holder.addCallback(this);
             drawLogs();
@@ -820,6 +862,10 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
 
     @Override
     public void surfaceChanged(@NonNull SurfaceHolder holder, int format, int w, int h) {
+        if (mBlockSurfaceAttach) {
+            drawLogs();
+            return;
+        }
         if (mHandler == null) {
             applySurfaceChanges(holder, format, w, h);
             return;
