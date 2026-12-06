@@ -1,0 +1,8 @@
+[Unit]
+Description=Sync Android Calendar to KDE iCalendar File
+
+ConditionPathExists=/lindroid/telephony_socket
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lindroid-calendar-sync

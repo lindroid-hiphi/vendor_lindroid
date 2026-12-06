@@ -74,7 +74,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private final ExecutorService teardownExecutor = Executors.newSingleThreadExecutor();
     private SurfaceView mSurfaceView;
     private EditText mImeInputProxy;
-    private LinearLayout mImeOverlayBar;
+    private boolean mImeVisible = false;
     private boolean mImeWasActuallyVisible = false;
     private Handler mDpmsHandler;
     private Runnable mDpmsOffRunnable;
@@ -186,48 +186,98 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                         return true;
                     }
                     @Override public boolean sendKeyEvent(KeyEvent e) {
-                        int sc = e.getScanCode();
-                        if (sc == 0) {
-                            if (e.getKeyCode() == KeyEvent.KEYCODE_DEL) sc = 14;
-                            else if (e.getKeyCode() == KeyEvent.KEYCODE_ENTER) sc = 28;
-                            else if (e.getKeyCode() == KeyEvent.KEYCODE_TAB) sc = 15;
-                            else if (e.getKeyCode() == KeyEvent.KEYCODE_ESCAPE) sc = 1;
-                        }
-                        if (sc > 0) { nativeKeyEvent(mDisplayID, sc, e.getAction() == KeyEvent.ACTION_DOWN); return true; }
-                        return super.sendKeyEvent(e);
+                        return dispatchAndroidKeyEvent(e) || super.sendKeyEvent(e);
                     }
                 };
             }
         };
         mImeInputProxy.setAlpha(0f);
         root.addView(mImeInputProxy, new FrameLayout.LayoutParams(1, 1));
-        mImeOverlayBar = new LinearLayout(this);
-        mImeOverlayBar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        mImeOverlayBar.setPadding(16, 8, 16, 8);
-        mImeOverlayBar.setVisibility(View.GONE);
-        Button btn = new Button(this);
-        btn.setText("Hide Keyboard");
-        btn.setAllCaps(false);
-        btn.setTextColor(Color.WHITE);
-        btn.setTextSize(12f);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xCC22262E); bg.setCornerRadius(32f); bg.setStroke(2, 0x66FFFFFF);
-        btn.setBackground(bg);
-        btn.setPadding(28, 10, 28, 10);
-        btn.setOnClickListener(v -> setImeVisible(false));
-        mImeOverlayBar.addView(btn);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP | Gravity.END);
-        lp.topMargin = 48;
-        root.addView(mImeOverlayBar, lp);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             boolean nowVisible = insets.isVisible(android.view.WindowInsets.Type.ime());
-            if (mImeWasActuallyVisible && !nowVisible
-                    && mImeOverlayBar != null && mImeOverlayBar.getVisibility() == View.VISIBLE) {
-                setImeVisible(false);
-            }
+            if (mImeWasActuallyVisible && !nowVisible && mImeVisible) setImeVisible(false);
             mImeWasActuallyVisible = nowVisible;
             return v.onApplyWindowInsets(insets);
         });
+    }
+
+    private boolean dispatchAndroidKeyEvent(KeyEvent e) {
+        if (e == null) return false;
+        int act = e.getAction();
+        if (act != KeyEvent.ACTION_DOWN && act != KeyEvent.ACTION_UP) return false;
+        boolean isDown = act == KeyEvent.ACTION_DOWN;
+        int sc = e.getScanCode();
+        if (sc > 0) {
+            nativeKeyEvent(mDisplayID, sc, isDown);
+            return true;
+        }
+        int[] mapped = mapKeyCode(e.getKeyCode());
+        if (mapped == null) {
+            int uni = e.getUnicodeChar();
+            if (uni > 0 && uni < 128) mapped = mapKey((char) uni);
+        }
+        if (mapped == null) return false;
+        boolean needShift = mapped[1] == 1 || e.isShiftPressed();
+        if (needShift && isDown) nativeKeyEvent(mDisplayID, 42, true);
+        nativeKeyEvent(mDisplayID, mapped[0], isDown);
+        if (needShift && !isDown) nativeKeyEvent(mDisplayID, 42, false);
+        return true;
+    }
+
+    private static int[] mapKeyCode(int kc) {
+        if (kc >= KeyEvent.KEYCODE_1 && kc <= KeyEvent.KEYCODE_9) return new int[]{2 + (kc - KeyEvent.KEYCODE_1), 0};
+        if (kc == KeyEvent.KEYCODE_0) return new int[]{11, 0};
+        if (kc >= KeyEvent.KEYCODE_NUMPAD_1 && kc <= KeyEvent.KEYCODE_NUMPAD_9) return new int[]{2 + (kc - KeyEvent.KEYCODE_NUMPAD_1), 0};
+        if (kc == KeyEvent.KEYCODE_NUMPAD_0) return new int[]{11, 0};
+        if (kc >= KeyEvent.KEYCODE_A && kc <= KeyEvent.KEYCODE_Z) {
+            int[] let = {30,48,46,32,18,33,34,35,23,36,37,38,50,49,24,25,16,19,31,20,22,47,17,45,21,44};
+            return new int[]{let[kc - KeyEvent.KEYCODE_A], 0};
+        }
+        if (kc >= KeyEvent.KEYCODE_F1 && kc <= KeyEvent.KEYCODE_F10) return new int[]{59 + (kc - KeyEvent.KEYCODE_F1), 0};
+        if (kc == KeyEvent.KEYCODE_F11) return new int[]{87, 0};
+        if (kc == KeyEvent.KEYCODE_F12) return new int[]{88, 0};
+        switch (kc) {
+            case KeyEvent.KEYCODE_ESCAPE: return new int[]{1, 0};
+            case KeyEvent.KEYCODE_MINUS: case KeyEvent.KEYCODE_NUMPAD_SUBTRACT: return new int[]{12, 0};
+            case KeyEvent.KEYCODE_EQUALS: case KeyEvent.KEYCODE_NUMPAD_EQUALS: return new int[]{13, 0};
+            case KeyEvent.KEYCODE_PLUS: case KeyEvent.KEYCODE_NUMPAD_ADD: return new int[]{13, 1};
+            case KeyEvent.KEYCODE_DEL: return new int[]{14, 0};
+            case KeyEvent.KEYCODE_TAB: return new int[]{15, 0};
+            case KeyEvent.KEYCODE_LEFT_BRACKET: return new int[]{26, 0};
+            case KeyEvent.KEYCODE_RIGHT_BRACKET: return new int[]{27, 0};
+            case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER: return new int[]{28, 0};
+            case KeyEvent.KEYCODE_CTRL_LEFT: return new int[]{29, 0};
+            case KeyEvent.KEYCODE_CTRL_RIGHT: return new int[]{97, 0};
+            case KeyEvent.KEYCODE_SEMICOLON: return new int[]{39, 0};
+            case KeyEvent.KEYCODE_APOSTROPHE: return new int[]{40, 0};
+            case KeyEvent.KEYCODE_GRAVE: return new int[]{41, 0};
+            case KeyEvent.KEYCODE_SHIFT_LEFT: return new int[]{42, 0};
+            case KeyEvent.KEYCODE_SHIFT_RIGHT: return new int[]{54, 0};
+            case KeyEvent.KEYCODE_BACKSLASH: return new int[]{43, 0};
+            case KeyEvent.KEYCODE_COMMA: case KeyEvent.KEYCODE_NUMPAD_COMMA: return new int[]{51, 0};
+            case KeyEvent.KEYCODE_PERIOD: case KeyEvent.KEYCODE_NUMPAD_DOT: return new int[]{52, 0};
+            case KeyEvent.KEYCODE_SLASH: case KeyEvent.KEYCODE_NUMPAD_DIVIDE: return new int[]{53, 0};
+            case KeyEvent.KEYCODE_STAR: case KeyEvent.KEYCODE_NUMPAD_MULTIPLY: return new int[]{9, 1};
+            case KeyEvent.KEYCODE_POUND: return new int[]{4, 1};
+            case KeyEvent.KEYCODE_AT: return new int[]{3, 1};
+            case KeyEvent.KEYCODE_ALT_LEFT: return new int[]{56, 0};
+            case KeyEvent.KEYCODE_ALT_RIGHT: return new int[]{100, 0};
+            case KeyEvent.KEYCODE_SPACE: return new int[]{57, 0};
+            case KeyEvent.KEYCODE_CAPS_LOCK: return new int[]{58, 0};
+            case KeyEvent.KEYCODE_MOVE_HOME: return new int[]{102, 0};
+            case KeyEvent.KEYCODE_DPAD_UP: return new int[]{103, 0};
+            case KeyEvent.KEYCODE_PAGE_UP: return new int[]{104, 0};
+            case KeyEvent.KEYCODE_DPAD_LEFT: return new int[]{105, 0};
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return new int[]{106, 0};
+            case KeyEvent.KEYCODE_MOVE_END: return new int[]{107, 0};
+            case KeyEvent.KEYCODE_DPAD_DOWN: return new int[]{108, 0};
+            case KeyEvent.KEYCODE_PAGE_DOWN: return new int[]{109, 0};
+            case KeyEvent.KEYCODE_INSERT: return new int[]{110, 0};
+            case KeyEvent.KEYCODE_FORWARD_DEL: return new int[]{111, 0};
+            case KeyEvent.KEYCODE_META_LEFT: return new int[]{125, 0};
+            case KeyEvent.KEYCODE_META_RIGHT: return new int[]{126, 0};
+            default: return null;
+        }
     }
 
     private void forwardText(CharSequence t) {
@@ -276,7 +326,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             mImeInputProxy.setFocusable(true);
             mImeInputProxy.setFocusableInTouchMode(true);
             mImeInputProxy.requestFocus();
-            if (mImeOverlayBar != null) mImeOverlayBar.setVisibility(View.VISIBLE);
+            mImeVisible = true;
             mImeInputProxy.post(() -> {
                 if (mImeInputProxy.getWindowInsetsController() != null) {
                     mImeInputProxy.getWindowInsetsController().show(android.view.WindowInsets.Type.ime());
@@ -291,7 +341,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 imm.hideSoftInputFromWindow(mImeInputProxy.getWindowToken(), 0);
             }
             mImeInputProxy.clearFocus();
-            if (mImeOverlayBar != null) mImeOverlayBar.setVisibility(View.GONE);
+            mImeVisible = false;
             HardwareService svcHide = HardwareService.getInstance();
             if (svcHide != null) svcHide.notifyImeHidden();
             applyImmersiveSystemBars();
@@ -313,7 +363,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         if (svc != null) svc.setImeListener(cmd -> {
             if ("SHOW".equals(cmd)) setImeVisible(true);
             else if ("HIDE".equals(cmd)) setImeVisible(false);
-            else if ("TOGGLE".equals(cmd)) setImeVisible(mImeOverlayBar == null || mImeOverlayBar.getVisibility() != View.VISIBLE);
+            else if ("TOGGLE".equals(cmd)) setImeVisible(!mImeVisible);
         });
         else mDpmsHandler.postDelayed(this::bindImeListener, 300);
     }
@@ -715,14 +765,14 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_POWER || isVolumeKey(keyCode)) return super.onKeyDown(keyCode, event);
-        nativeKeyEvent(mDisplayID, event.getScanCode(), true);
+        dispatchAndroidKeyEvent(event);
         return super.onKeyDown(keyCode, event);
     }
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_POWER || isVolumeKey(keyCode)) return super.onKeyUp(keyCode, event);
-        nativeKeyEvent(mDisplayID, event.getScanCode(), false);
+        dispatchAndroidKeyEvent(event);
         return super.onKeyUp(keyCode, event);
     }
 
