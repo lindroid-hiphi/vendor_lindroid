@@ -4,7 +4,6 @@ After=graphical-session.target
 
 [Service]
 ExecStartPre=/bin/rm -rf /home/lindroid/.local/state/wireplumber
-ExecStartPre=/bin/sh -c 'pactl set-sink-volume "Lindroid Sink" 20% 2>/dev/null || true'
 ExecStart=/usr/local/bin/lindroid-volume
 ExecStopPost=/bin/rm -rf /home/lindroid/.local/state/wireplumber
 Restart=always

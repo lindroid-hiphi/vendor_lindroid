@@ -94,7 +94,12 @@ public class VolumeSocketServer {
                 else if (cmd.startsWith("SET ")) {
                     if (android.os.SystemClock.uptimeMillis() < ignoreRemoteUntil) continue;
                     int pct = Math.max(0, Math.min(100, Integer.parseInt(cmd.substring(4).trim())));
-                    int max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+                    int max = Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                    int curPct = Math.round((audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) * 100.0f) / max);
+                    if (pct == 100 && curPct < 90) {
+                        broadcast(true);
+                        continue;
+                    }
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, Math.round((pct / 100.0f) * max), 0);
                     broadcast(true);
                 } else if (cmd.startsWith("STEP ")) {
