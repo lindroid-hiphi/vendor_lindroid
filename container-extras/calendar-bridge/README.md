@@ -1,6 +1,6 @@
-# Lindroid Android Calendar -> KDE iCalendar Bridge (`lindroid-calendar-sync`)
+# Lindroid Two-Way Android Calendar <-> KDE iCalendar Bridge (`lindroid-calendar-sync`)
 
-Queries Android `CalendarContract.Instances` (`GET_CALENDAR`, -30d to +365d) from `TelephonySocketServer` over `/lindroid/telephony_socket` and writes an RFC 5545 `.ics` file to `~/.local/share/korganizer/lindroid.ics` for KOrganizer, Kontact, and the KDE Plasma panel clock popup.
+Synchronizes calendar events bidirectionally between Android `CalendarContract` (`GET_CALENDAR` / `UPSERT_EVENT` on `/lindroid/telephony_socket`) and KDE KOrganizer / Kontact / Plasma Digital Clock (`~/.local/share/korganizer/lindroid.ics`).
 
 ## Install & Usage
 
@@ -15,8 +15,9 @@ Queries Android `CalendarContract.Instances` (`GET_CALENDAR`, -30d to +365d) fro
    ```bash
    lindroid-calendar-sync
    ```
-3. Register the `.ics` resource in Akonadi / KOrganizer (`akonadi_ical_resource` pointing to `file://$HOME/.local/share/korganizer/lindroid.ics`) and enable **PIM Events Plugin** in KDE's Digital Clock settings.
+3. Register `file://$HOME/.local/share/korganizer/lindroid.ics` as an **iCal Calendar File** resource (`akonadi_ical_resource`) in KOrganizer and enable **PIM Events Plugin** in KDE's Digital Clock settings.
 
 ## Notes
 
-- Requires `GET_CALENDAR` in `TelephonySocketServer` (`org.lindroid.ui`) and `android.permission.READ_CALENDAR` in `AndroidManifest.xml`.
+- Requires `GET_CALENDAR` and `UPSERT_EVENT` in `TelephonySocketServer` (`org.lindroid.ui`) plus `READ_CALENDAR` / `WRITE_CALENDAR`.
+- Events created or modified inside KOrganizer's `lindroid.ics` calendar are pushed back to Android automatically on each sync.

@@ -1,6 +1,6 @@
-# Lindroid Android Contacts -> KDE vCard Bridge (`lindroid-contacts-sync`)
+# Lindroid Two-Way Android Contacts <-> KDE vCard Bridge (`lindroid-contacts-sync`)
 
-Queries Android contacts (`GET_CONTACTS`) from `TelephonySocketServer` over `/lindroid/telephony_socket` and writes vCard 3.0 (`.vcf`) files into `~/.local/share/contacts/` for KDE Akonadi / Kontact / KAddressBook.
+Synchronizes contacts bidirectionally between Android `ContactsContract` (`GET_CONTACTS` / `UPSERT_CONTACT` on `/lindroid/telephony_socket`) and KDE Akonadi / Kontact / KAddressBook (`~/.local/share/contacts/*.vcf`).
 
 ## Install & Usage
 
@@ -18,5 +18,5 @@ Queries Android contacts (`GET_CONTACTS`) from `TelephonySocketServer` over `/li
 
 ## Notes
 
-- Requires `GET_CONTACTS` support in `TelephonySocketServer` (`org.lindroid.ui`) and `android.permission.READ_CONTACTS`.
-- In Kontact / KAddressBook, ensure the **Personal Contacts** (`akonadi_contacts_resource`) address book points to `~/.local/share/contacts`.
+- Requires `GET_CONTACTS` and `UPSERT_CONTACT` in `TelephonySocketServer` (`org.lindroid.ui`) plus `READ_CONTACTS` / `WRITE_CONTACTS`.
+- New or edited `.vcf` files in `~/.local/share/contacts/` are pushed to Android automatically on each timer tick.

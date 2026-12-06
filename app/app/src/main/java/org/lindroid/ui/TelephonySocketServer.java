@@ -178,8 +178,120 @@ public class TelephonySocketServer {
             else if (cmd.regionMatches(true, 0, "GET_SMS", 0, 7)) return querySmsLog(25);
             else if (cmd.regionMatches(true, 0, "GET_CONTACTS", 0, 12)) return queryContacts();
             else if (cmd.regionMatches(true, 0, "GET_CALENDAR", 0, 12)) return queryCalendar();
+            else if (cmd.regionMatches(true, 0, "UPSERT_CONTACT ", 0, 15)) return upsertContact(cmd.substring(15).trim());
+            else if (cmd.regionMatches(true, 0, "UPSERT_EVENT ", 0, 13)) return upsertEvent(cmd.substring(13).trim());
+            else if (cmd.regionMatches(true, 0, "GET_ALARMS", 0, 10)) return queryAlarms();
+            else if (cmd.regionMatches(true, 0, "SET_ALARM ", 0, 10)) return setAlarm(cmd.substring(10).trim());
         } catch (Exception e) { return "{\"ok\":false}"; }
         return "{\"ok\":false}";
+    }
+
+    private String upsertContact(String jsonStr) throws Exception {
+        JSONObject j = new JSONObject(jsonStr);
+        String existingId = j.optString("id", "");
+        String name = j.optString("name", "").trim();
+        JSONArray phones = j.optJSONArray("phones");
+        JSONArray emails = j.optJSONArray("emails");
+        java.util.ArrayList<android.content.ContentProviderOperation> ops = new java.util.ArrayList<>();
+        long rawId = 0;
+        if (!existingId.isEmpty()) {
+            try (Cursor c = ctx.getContentResolver().query(ContactsContract.RawContacts.CONTENT_URI,
+                    new String[]{ContactsContract.RawContacts._ID}, ContactsContract.RawContacts.CONTACT_ID + "=?", new String[]{existingId}, null)) {
+                if (c != null && c.moveToFirst()) rawId = c.getLong(0);
+            }
+        }
+        if (rawId > 0) {
+            ops.add(android.content.ContentProviderOperation.newDelete(ContactsContract.Data.CONTENT_URI)
+                    .withSelection(ContactsContract.Data.RAW_CONTACT_ID + "=? AND " + ContactsContract.Data.MIMETYPE + " IN (?,?,?)",
+                            new String[]{String.valueOf(rawId), ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE,
+                                    ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE}).build());
+        } else {
+            ops.add(android.content.ContentProviderOperation.newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                    .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null).build());
+        }
+        final long targetRawId = rawId;
+        java.util.function.Function<String, android.content.ContentProviderOperation.Builder> ins = mime -> {
+            android.content.ContentProviderOperation.Builder b = android.content.ContentProviderOperation.newInsert(ContactsContract.Data.CONTENT_URI)
+                    .withValue(ContactsContract.Data.MIMETYPE, mime);
+            return targetRawId > 0 ? b.withValue(ContactsContract.Data.RAW_CONTACT_ID, targetRawId) : b.withValueBackReference(ContactsContract.Data.RAW_CONTACT_ID, 0);
+        };
+        if (!name.isEmpty()) ops.add(ins.apply(ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE)
+                .withValue(ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME, name).build());
+        if (phones != null) for (int i = 0; i < phones.length(); i++) {
+            ops.add(ins.apply(ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Phone.NUMBER, phones.getString(i))
+                    .withValue(ContactsContract.CommonDataKinds.Phone.TYPE, ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE).build());
+        }
+        if (emails != null) for (int i = 0; i < emails.length(); i++) {
+            ops.add(ins.apply(ContactsContract.CommonDataKinds.Email.CONTENT_ITEM_TYPE)
+                    .withValue(ContactsContract.CommonDataKinds.Email.ADDRESS, emails.getString(i))
+                    .withValue(ContactsContract.CommonDataKinds.Email.TYPE, ContactsContract.CommonDataKinds.Email.TYPE_HOME).build());
+        }
+        android.content.ContentProviderResult[] res = ctx.getContentResolver().applyBatch(ContactsContract.AUTHORITY, ops);
+        if (!existingId.isEmpty() && rawId > 0) return new JSONObject().put("ok", true).put("id", existingId).toString();
+        long newRawId = android.content.ContentUris.parseId(res[0].uri);
+        String contactId = "";
+        try (Cursor c = ctx.getContentResolver().query(ContactsContract.RawContacts.CONTENT_URI,
+                new String[]{ContactsContract.RawContacts.CONTACT_ID}, ContactsContract.RawContacts._ID + "=?", new String[]{String.valueOf(newRawId)}, null)) {
+            if (c != null && c.moveToFirst()) contactId = c.getString(0);
+        }
+        return new JSONObject().put("ok", true).put("id", contactId).toString();
+    }
+
+    private String upsertEvent(String jsonStr) throws Exception {
+        JSONObject j = new JSONObject(jsonStr);
+        long id = j.optLong("id", 0), calId = 1;
+        try (Cursor c = ctx.getContentResolver().query(CalendarContract.Calendars.CONTENT_URI,
+                new String[]{CalendarContract.Calendars._ID},
+                CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL + ">=" + CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR, null, null)) {
+            if (c != null && c.moveToFirst()) calId = c.getLong(0);
+        }
+        android.content.ContentValues cv = new android.content.ContentValues();
+        cv.put(CalendarContract.Events.CALENDAR_ID, calId);
+        cv.put(CalendarContract.Events.TITLE, j.optString("title", "(No title)"));
+        cv.put(CalendarContract.Events.DESCRIPTION, j.optString("description", ""));
+        cv.put(CalendarContract.Events.EVENT_LOCATION, j.optString("location", ""));
+        cv.put(CalendarContract.Events.DTSTART, j.getLong("begin_ms"));
+        cv.put(CalendarContract.Events.DTEND, j.getLong("end_ms"));
+        cv.put(CalendarContract.Events.ALL_DAY, j.optBoolean("all_day", false) ? 1 : 0);
+        cv.put(CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().getID());
+        if (id > 0 && ctx.getContentResolver().update(
+                android.content.ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id), cv, null, null) > 0) {
+            return new JSONObject().put("ok", true).put("id", id).toString();
+        }
+        android.net.Uri u = ctx.getContentResolver().insert(CalendarContract.Events.CONTENT_URI, cv);
+        long newId = u != null ? android.content.ContentUris.parseId(u) : 0;
+        return new JSONObject().put("ok", newId > 0).put("id", newId).toString();
+    }
+
+    private String queryAlarms() throws Exception {
+        JSONObject root = new JSONObject().put("event", "ALARMS");
+        android.app.AlarmManager am = ctx.getSystemService(android.app.AlarmManager.class);
+        android.app.AlarmManager.AlarmClockInfo next = am != null ? am.getNextAlarmClock() : null;
+        root.put("next_trigger_ms", next != null ? next.getTriggerTime() : 0L);
+        JSONArray arr = new JSONArray();
+        try (Cursor c = ctx.getContentResolver().query(Uri.parse("content://com.android.deskclock/alarms"),
+                new String[]{"_id", "hour", "minutes", "daysofweek", "enabled", "label"}, null, null, "hour ASC, minutes ASC")) {
+            while (c != null && c.moveToNext()) {
+                arr.put(new JSONObject().put("id", c.getLong(0)).put("hour", c.getInt(1)).put("minutes", c.getInt(2))
+                        .put("days_mask", c.getInt(3)).put("enabled", c.getInt(4) == 1)
+                        .put("label", c.getString(5) != null ? c.getString(5) : ""));
+            }
+        } catch (Exception ignored) {}
+        return root.put("items", arr).toString();
+    }
+
+    private String setAlarm(String jsonStr) throws Exception {
+        JSONObject j = new JSONObject(jsonStr);
+        Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                .putExtra(android.provider.AlarmClock.EXTRA_HOUR, j.getInt("hour"))
+                .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, j.getInt("minutes"))
+                .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, j.optString("label", ""))
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(i);
+        return new JSONObject().put("ok", true).toString();
     }
 
     private String queryCalendar() throws Exception {

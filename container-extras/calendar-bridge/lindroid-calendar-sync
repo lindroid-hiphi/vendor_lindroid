@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import datetime, json, os, pwd, socket
+import datetime, hashlib, json, os, pwd, re, socket
 
 SOCK = "/lindroid/telephony_socket"
 
@@ -12,18 +12,58 @@ def target_ics_path() -> str:
                 break
     return os.path.join(home, ".local", "share", "korganizer", "lindroid.ics")
 
-def fetch_events() -> list[dict]:
+def send_cmd(line: str) -> dict:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         s.settimeout(10.0)
         s.connect(SOCK)
-        s.sendall(b"GET_CALENDAR\n")
+        s.sendall((line.strip() + "\n").encode("utf-8"))
         buf = b""
         while not buf.endswith(b"\n"):
             chunk = s.recv(65536)
             if not chunk:
                 break
             buf += chunk
-    return json.loads(buf.decode("utf-8", errors="replace").strip() or "{}").get("items", [])
+    return json.loads(buf.decode("utf-8", errors="replace").strip() or "{}")
+
+def parse_ics_dt(val: str) -> tuple[int, bool]:
+    v = val.strip()
+    if len(v) == 8 and v.isdigit():
+        dt = datetime.datetime.strptime(v, "%Y%m%d").replace(tzinfo=datetime.timezone.utc)
+        return int(dt.timestamp() * 1000), True
+    if v.endswith("Z"):
+        dt = datetime.datetime.strptime(v, "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc)
+        return int(dt.timestamp() * 1000), False
+    dt = datetime.datetime.strptime(v[:15], "%Y%m%dT%H%M%S").astimezone()
+    return int(dt.timestamp() * 1000), False
+
+def extract_vevents(ics_text: str) -> list[dict]:
+    out, cur = [], None
+    for raw in ics_text.splitlines():
+        line = raw.strip()
+        if line == "BEGIN:VEVENT":
+            cur = {"uid": "", "title": "", "location": "", "description": "", "begin_ms": 0, "end_ms": 0, "all_day": False, "raw": []}
+        elif line == "END:VEVENT" and cur is not None:
+            cur["hash"] = hashlib.sha1("\n".join(sorted(cur["raw"])).encode()).hexdigest()
+            out.append(cur)
+            cur = None
+        elif cur is not None and ":" in line:
+            k, v = line.split(":", 1)
+            ku = k.upper()
+            if not ku.startswith("DTSTAMP"):
+                cur["raw"].append(line)
+            if ku == "UID":
+                cur["uid"] = v
+            elif ku == "SUMMARY":
+                cur["title"] = v.replace("\\,", ",").replace("\\;", ";").replace("\\n", "\n")
+            elif ku == "LOCATION":
+                cur["location"] = v.replace("\\,", ",").replace("\\;", ";")
+            elif ku == "DESCRIPTION":
+                cur["description"] = v.replace("\\,", ",").replace("\\;", ";").replace("\\n", "\n")
+            elif ku.startswith("DTSTART"):
+                cur["begin_ms"], cur["all_day"] = parse_ics_dt(v)
+            elif ku.startswith("DTEND"):
+                cur["end_ms"], _ = parse_ics_dt(v)
+    return out
 
 def ics_escape(val: str) -> str:
     return val.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n")
@@ -36,23 +76,19 @@ def build_ics(events: list[dict]) -> str:
     stamp = datetime.datetime.now(tz=datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Lindroid//Android Calendar Bridge//EN", "CALSCALE:GREGORIAN", "X-WR-CALNAME:Android Calendar"]
     for ev in events:
-        eid, begin_ms = ev.get("id", 0), int(ev.get("begin_ms", 0))
-        end_ms = int(ev.get("end_ms", begin_ms))
-        all_day = bool(ev.get("all_day", False))
-        lines.extend(["BEGIN:VEVENT", f"UID:lindroid-ev-{eid}-{begin_ms}@lindroid", f"DTSTAMP:{stamp}"])
-        if all_day:
-            end_ms = max(end_ms, begin_ms + 86400_000)
-            lines.extend([f"DTSTART;VALUE=DATE:{fmt_dt(begin_ms, True)}", f"DTEND;VALUE=DATE:{fmt_dt(end_ms, True)}"])
+        eid, bms = ev.get("id", 0), int(ev.get("begin_ms", 0))
+        ems, ad = int(ev.get("end_ms", bms)), bool(ev.get("all_day", False))
+        lines.extend(["BEGIN:VEVENT", f"UID:lindroid-ev-{eid}-{bms}@lindroid", f"DTSTAMP:{stamp}"])
+        if ad:
+            ems = max(ems, bms + 86400_000)
+            lines.extend([f"DTSTART;VALUE=DATE:{fmt_dt(bms, True)}", f"DTEND;VALUE=DATE:{fmt_dt(ems, True)}"])
         else:
-            lines.extend([f"DTSTART:{fmt_dt(begin_ms, False)}", f"DTEND:{fmt_dt(end_ms, False)}"])
-        title = ev.get("title") or "(No title)"
-        loc = ev.get("location") or ""
-        desc = ev.get("description") or ""
-        lines.append(f"SUMMARY:{ics_escape(title)}")
-        if loc:
-            lines.append(f"LOCATION:{ics_escape(loc)}")
-        if desc:
-            lines.append(f"DESCRIPTION:{ics_escape(desc)}")
+            lines.extend([f"DTSTART:{fmt_dt(bms, False)}", f"DTEND:{fmt_dt(ems, False)}"])
+        lines.append(f"SUMMARY:{ics_escape(ev.get('title') or '(No title)')}")
+        if ev.get("location"):
+            lines.append(f"LOCATION:{ics_escape(ev['location'])}")
+        if ev.get("description"):
+            lines.append(f"DESCRIPTION:{ics_escape(ev['description'])}")
         lines.append("END:VEVENT")
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
@@ -60,14 +96,38 @@ def build_ics(events: list[dict]) -> str:
 def main():
     out_path = target_ics_path()
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
-    events = fetch_events()
+    state_path = out_path + ".hashes.json"
+    prev = json.loads(open(state_path).read()) if os.path.exists(state_path) else {}
+    pushed = 0
+    if os.path.exists(out_path):
+        for ev in extract_vevents(open(out_path, "r", encoding="utf-8", errors="replace").read()):
+            uid = ev["uid"]
+            is_new = not uid.startswith("lindroid-ev-")
+            is_mod = uid.startswith("lindroid-ev-") and prev.get(uid) and prev.get(uid) != ev["hash"]
+            if (is_new or is_mod) and ev["begin_ms"] > 0:
+                m = re.match(r"lindroid-ev-(\d+)-", uid)
+                payload = {
+                    "id": int(m.group(1)) if m else 0,
+                    "title": ev["title"] or "(No title)",
+                    "location": ev["location"],
+                    "description": ev["description"],
+                    "begin_ms": ev["begin_ms"],
+                    "end_ms": max(ev["end_ms"], ev["begin_ms"] + 3600_000),
+                    "all_day": ev["all_day"],
+                }
+                if send_cmd("UPSERT_EVENT " + json.dumps(payload)).get("ok"):
+                    pushed += 1
+    events = send_cmd("GET_CALENDAR").get("items", [])
     content = build_ics(events)
     if not os.path.exists(out_path) or open(out_path, "r", encoding="utf-8").read() != content:
         tmp = out_path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(content)
         os.replace(tmp, out_path)
-    print(f"Synced {len(events)} Android calendar instances -> {out_path}")
+    new_hashes = {ev["uid"]: ev["hash"] for ev in extract_vevents(content)}
+    with open(state_path, "w", encoding="utf-8") as f:
+        json.dump(new_hashes, f)
+    print(f"Two-way calendar sync: pushed={pushed}, pulled={len(events)} -> {out_path}")
 
 if __name__ == "__main__":
     main()
