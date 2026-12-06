@@ -82,6 +82,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private final ContainerManager.LogUpdateListener mLogListener = this::onLogUpdated;
     private android.view.OrientationEventListener mOrientationListener;
     private int mLastBroadcastDeg = -1;
+    private int mSavedHeadsUp = -1;
 
     private final List<String> displayedLogs = new ArrayList<>();
     private int scrollOffset = 0;
@@ -539,13 +540,25 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         applyImmersiveSystemBars();
         mDpmsHandler.removeCallbacks(mDpmsOffRunnable);
         nativeSetAppForeground(mDisplayID, true);
-        if (mDisplayID == 0) NfcSocketServer.bindReaderMode(this, true);
+        if (mDisplayID == 0) {
+            NfcSocketServer.bindReaderMode(this, true);
+            try {
+                mSavedHeadsUp = android.provider.Settings.Global.getInt(getContentResolver(), "heads_up_notifications_enabled", 1);
+                android.provider.Settings.Global.putInt(getContentResolver(), "heads_up_notifications_enabled", 0);
+            } catch (Exception ignored) {}
+        }
         scheduleForegroundRenderWake();
     }
 
     @Override
     protected void onPause() {
-        if (mDisplayID == 0) NfcSocketServer.bindReaderMode(this, false);
+        if (mDisplayID == 0) {
+            NfcSocketServer.bindReaderMode(this, false);
+            if (mSavedHeadsUp >= 0) {
+                try { android.provider.Settings.Global.putInt(getContentResolver(), "heads_up_notifications_enabled", mSavedHeadsUp); } catch (Exception ignored) {}
+                mSavedHeadsUp = -1;
+            }
+        }
         setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         super.onPause();
         mDpmsHandler.postDelayed(mDpmsOffRunnable, 1000);

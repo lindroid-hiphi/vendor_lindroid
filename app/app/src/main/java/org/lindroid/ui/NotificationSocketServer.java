@@ -39,8 +39,9 @@ public class NotificationSocketServer {
             if (TextUtils.isEmpty(cur)) {
                 Settings.Secure.putString(ctx.getContentResolver(), "enabled_notification_listeners", flat);
             } else if (!cur.contains(flat)) {
-                Settings.Secure.putString(ctx.getContentResolver(), "enabled_notification_listeners", cur + ":" + flat);
-            }
+             Settings.Secure.putString(ctx.getContentResolver(), "enabled_notification_listeners", cur + ":" + flat);
+         }
+         android.service.notification.NotificationListenerService.requestRebind(cn);
         } catch (Exception e) { Log.w(TAG, "Failed auto-enabling notification listener", e); }
     }
 
@@ -62,7 +63,7 @@ public class NotificationSocketServer {
         } catch (Exception e) { if (isRunning) Log.e(TAG, "Notification server error", e); }
     }
 
-    public void broadcastNotification(String key, String pkg, String appName, String title, String text) {
+    public void broadcastNotification(String key, String pkg, String appName, String title, String text, boolean canReply) {
         try {
             JSONObject obj = new JSONObject();
             obj.put("key", key);
@@ -70,7 +71,18 @@ public class NotificationSocketServer {
             obj.put("app", appName);
             obj.put("title", title);
             obj.put("text", text);
+            obj.put("can_reply", canReply);
             byte[] msg = (obj.toString() + (char) 10).getBytes(StandardCharsets.UTF_8);
+            for (LocalSocket c : clients) {
+                try { OutputStream os = c.getOutputStream(); os.write(msg); os.flush(); }
+                catch (IOException e) { clients.remove(c); try { c.close(); } catch (IOException ignored) {} }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public void broadcastDismissed(String key) {
+        try {
+            byte[] msg = (new JSONObject().put("event", "dismissed").put("key", key).toString() + (char) 10).getBytes(StandardCharsets.UTF_8);
             for (LocalSocket c : clients) {
                 try { OutputStream os = c.getOutputStream(); os.write(msg); os.flush(); }
                 catch (IOException e) { clients.remove(c); try { c.close(); } catch (IOException ignored) {} }
@@ -88,6 +100,11 @@ public class NotificationSocketServer {
                 if (nl == null) continue;
                 if (cmd.startsWith("DISMISS ")) nl.cancelByKey(cmd.substring(8).trim());
                 else if (cmd.startsWith("OPEN ")) nl.openByKey(cmd.substring(5).trim());
+                else if (cmd.startsWith("REPLY ")) {
+                    String rest = cmd.substring(6).trim();
+                    int sp = rest.indexOf(' ');
+                    if (sp > 0) nl.replyByKey(rest.substring(0, sp).trim(), rest.substring(sp + 1));
+                }
             }
         } catch (Exception ignored) {} finally { clients.remove(c); try { c.close(); } catch (IOException ignored) {} }
     }

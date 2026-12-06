@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch KDE Contacts Directory for Immediate Sync to Android
+
+[Path]
+PathModified=%h/.local/share/contacts
+Unit=lindroid-contacts-sync.service
+
+[Install]
+WantedBy=paths.target
