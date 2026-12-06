@@ -177,8 +177,45 @@ public class TelephonySocketServer {
             } else if (cmd.regionMatches(true, 0, "GET_CALLS", 0, 9)) return queryCallLog(25);
             else if (cmd.regionMatches(true, 0, "GET_SMS", 0, 7)) return querySmsLog(25);
             else if (cmd.regionMatches(true, 0, "GET_CONTACTS", 0, 12)) return queryContacts();
+            else if (cmd.regionMatches(true, 0, "GET_CALENDAR", 0, 12)) return queryCalendar();
         } catch (Exception e) { return "{\"ok\":false}"; }
         return "{\"ok\":false}";
+    }
+
+    private String queryCalendar() throws Exception {
+        long now = System.currentTimeMillis();
+        long startMs = now - 30L * 86400_000L;
+        long endMs = now + 365L * 86400_000L;
+        android.net.Uri.Builder ub = CalendarContract.Instances.CONTENT_URI.buildUpon();
+        android.content.ContentUris.appendId(ub, startMs);
+        android.content.ContentUris.appendId(ub, endMs);
+        JSONArray arr = new JSONArray();
+        try (Cursor c = ctx.getContentResolver().query(
+                ub.build(),
+                new String[]{
+                    CalendarContract.Instances.EVENT_ID,
+                    CalendarContract.Instances.TITLE,
+                    CalendarContract.Instances.DESCRIPTION,
+                    CalendarContract.Instances.EVENT_LOCATION,
+                    CalendarContract.Instances.BEGIN,
+                    CalendarContract.Instances.END,
+                    CalendarContract.Instances.ALL_DAY
+                },
+                CalendarContract.Instances.VISIBLE + " = 1",
+                null,
+                CalendarContract.Instances.BEGIN + " ASC")) {
+            while (c != null && c.moveToNext() && arr.length() < 500) {
+                arr.put(new JSONObject()
+                        .put("id", c.getLong(0))
+                        .put("title", c.getString(1) != null ? c.getString(1) : "")
+                        .put("description", c.getString(2) != null ? c.getString(2) : "")
+                        .put("location", c.getString(3) != null ? c.getString(3) : "")
+                        .put("begin_ms", c.getLong(4))
+                        .put("end_ms", c.getLong(5))
+                        .put("all_day", c.getInt(6) == 1));
+            }
+        }
+        return new JSONObject().put("event", "CALENDAR").put("items", arr).toString();
     }
 
     private String queryContacts() throws Exception {
