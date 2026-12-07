@@ -1,4 +1,10 @@
 # vendor_lindroid
+lineageOS-24.0 fork. Many added features and fixes, will update with details and specific instructions later.
+See commits for rough outline of "improvements" (it ain't pretty but it's honest,) and container-extras and docs cover some of that mess too.
+use the projects here, not the ones on Linux-on-droid github, at least until they update theirs to something current.
+note that libhybris from upstream is in much better shape for android 17 than the Linux-on-droid repo, and works fine in this setup.
+the readme says to build the app with this further down, but unless you're building pieces of custom framework for a magisk module, this is a ROM building repo, not an app repo.
+the lindroid-rootfs builder in this repo is not tweaked for my changes yet. until it is, all the extra interface and hotrodding pieces have to be manually shoehorned in after installing the upstream rootfs (quite fun, considering how thin my documentation is.) I've put this up for now just to preserve it in case my computer decides to up and trample my storage, and for serious porters to play with.
 
 ## What is it?
 
