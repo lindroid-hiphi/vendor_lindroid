@@ -1,0 +1,12 @@
+[Unit]
+Description=Forward systemd-logind PowerOff/Reboot D-Bus calls to Android LindroidUI
+After=dbus.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/lindroid-power-watch.py
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

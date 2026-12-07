@@ -1,0 +1,4 @@
+TU_DEBUG=noconform
+LIBGL_DRIVERS_PATH=/usr/lib/aarch64-linux-gnu/dri
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/freedreno_icd.json
+GALLIUM_DRIVER=zink

@@ -1,0 +1,28 @@
+#!/bin/sh
+unset WAYLAND_DISPLAY QT_QPA_PLATFORM HYBRIS_PATCH_TLS
+rm -f "$XDG_RUNTIME_DIR/wayland-0" "$XDG_RUNTIME_DIR/wayland-0.lock"
+
+/usr/bin/kwin_wayland --socket wayland-0 --no-global-shortcuts --no-lockscreen --inputmethod /usr/local/bin/maliit-keyboard-wayland --locale1 &
+KWIN_PID=$!
+
+for i in $(seq 1 50); do
+    [ -S "$XDG_RUNTIME_DIR/wayland-0" ] && break
+    sleep 0.1
+done
+
+export WAYLAND_DISPLAY=wayland-0
+export XDG_SESSION_TYPE=wayland
+export EGL_PLATFORM=wayland
+export QT_QPA_PLATFORM=wayland
+export QT_IM_MODULE=wayland
+export QT_IM_MODULES=wayland
+
+systemctl --user import-environment WAYLAND_DISPLAY XDG_SESSION_TYPE EGL_PLATFORM QT_QPA_PLATFORM QT_IM_MODULE QT_IM_MODULES
+python3 -c "import dbus, dbus.service, time; bus = dbus.SessionBus(); name = dbus.service.BusName('org.kde.KWinWrapper', bus); time.sleep(86400)" 2>/dev/null || gdbus wait --session org.kde.KWinWrapper &
+DBUS_PID=$!
+gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.RequestName "org.kde.KWinWrapper" 0 >/dev/null 2>&1 || true
+
+wait $KWIN_PID
+RET=$?
+kill $DBUS_PID 2>/dev/null
+exit $RET

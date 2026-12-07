@@ -1,0 +1,11 @@
+[Unit]
+Description=Lindroid V4L2 Boot Sync
+After=local-fs.target systemd-user-sessions.service lindroid-camera-bridge@0.service lindroid-camera-bridge@1.service lindroid-camera-bridge@2.service lindroid-camera-bridge@3.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lindroid-boot-sync.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

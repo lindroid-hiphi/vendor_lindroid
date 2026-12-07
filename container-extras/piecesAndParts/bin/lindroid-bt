@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+import json
+import socket
+import sys
+
+cmd = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else "status"
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(25.0)
+s.connect("/lindroid/bluetooth_socket")
+s.sendall((cmd + "\n").encode("utf-8"))
+data = b""
+while not data.endswith(b"\n"):
+    chunk = s.recv(4096)
+    if not chunk:
+        break
+    data += chunk
+s.close()
+
+raw = data.decode("utf-8", "replace").strip()
+try:
+    parsed = json.loads(raw)
+    op = cmd.split()[:1]
+    if parsed.get("ok") and "devices" in parsed and op in (["scan"], ["devices"]):
+        for d in parsed["devices"]:
+            extra = f"rssi={d['rssi']}dBm bonded={d['bonded']}" if "rssi" in d else f"connected={d['connected']}"
+            print(f"{d['address']}  {d['name'] or '(unnamed)'}  [{extra}]")
+    else:
+        print(json.dumps(parsed, indent=2))
+except Exception:
+    print(raw)

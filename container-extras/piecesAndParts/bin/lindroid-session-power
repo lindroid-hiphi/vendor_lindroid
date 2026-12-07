@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+import socket, time
+import dbus, dbus.mainloop.glib
+from gi.repository import GLib
+
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+NL = chr(10)
+
+def trace(msg: str) -> None:
+    try:
+        ts = time.strftime("%H:%M:%S")
+        with open("/var/log/lindroid-power.log", "a", encoding="utf-8") as f:
+            f.write(f"{ts} [SES] {msg}\n")
+    except Exception:
+        pass
+
+def notify_android(action: str) -> None:
+    trace(f"notify_android({action})")
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(2.0)
+            s.connect("/lindroid/power_socket")
+            s.sendall((action + NL).encode("ascii"))
+    except Exception as e:
+        trace(f"notify_android error: {e}")
+
+trace("starting lindroid-session-power")
+mon_bus = dbus.SessionBus(private=True)
+mon_obj = mon_bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus")
+dbus.Interface(mon_obj, "org.freedesktop.DBus.Monitoring").BecomeMonitor(
+    dbus.Array([], signature="s"),
+    dbus.UInt32(0)
+)
+
+def on_msg(conn, msg):
+    mtype = msg.get_type()
+    iface = msg.get_interface() or ""
+    path = msg.get_path() or ""
+    member = msg.get_member() or ""
+    if mtype == 1 and any(k in (iface + path + member).lower() for k in ("shutdown", "logout", "reboot", "power", "suspend", "sleep", "lock", "screensaver", "ksm")):
+        args = []
+        try:
+            args = [str(a) for a in msg.get_args_list()[:3]]
+        except Exception:
+            pass
+        trace(f"CALL iface={iface} path={path} member={member} args={args}")
+        if member == "Lock":
+            import subprocess; subprocess.Popen(["loginctl", "unlock-sessions"], stderr=subprocess.DEVNULL)
+            notify_android("CONTAINER_SLEEP")
+        elif member == "logoutAndReboot":
+            notify_android("reboot")
+        elif member == "logoutAndShutdown":
+            notify_android("poweroff")
+        elif member == "logout" and len(args) >= 2:
+            if args[1] == "1":
+                notify_android("reboot")
+            elif args[1] == "2":
+                notify_android("poweroff")
+    return dbus.lowlevel.HANDLER_RESULT_HANDLED
+
+mon_bus.add_message_filter(on_msg)
+GLib.MainLoop().run()

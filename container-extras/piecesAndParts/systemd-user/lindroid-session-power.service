@@ -1,0 +1,12 @@
+[Unit]
+Description=Intercept KDE Plasma Shutdown and Reboot on Session Bus
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/lindroid-session-power
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=default.target

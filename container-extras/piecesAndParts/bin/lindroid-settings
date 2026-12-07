@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+import os, socket, subprocess, time
+
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+os.environ.setdefault("WAYLAND_DISPLAY", "wayland-0")
+SOCK = "/lindroid/settings_socket"
+last = {}
+
+def apply_settings(cfg):
+    global last
+    if cfg == last:
+        return
+    last = dict(cfg)
+    dpi = float(cfg.get("DENSITY_DPI", "360"))
+    fscale = float(cfg.get("FONT_SCALE", "1.0"))
+    font_dpi = max(120, min(288, round((dpi / 2.0) * fscale)))
+    subprocess.run(["kwriteconfig6", "--file", "kcmfonts", "--group", "General", "--key", "forceFontDPI", str(font_dpi)], check=False)
+    try:
+        xres = os.path.expanduser("~/.Xresources")
+        lines = [l for l in open(xres).read().splitlines() if not l.startswith("Xft.dpi:")] if os.path.exists(xres) else []
+        lines.append(f"Xft.dpi: {font_dpi}")
+        open(xres, "w").write("\n".join(lines) + "\n")
+        subprocess.run(["xrdb", "-merge", xres], check=False)
+    except Exception:
+        pass
+    subprocess.run(["kscreen-doctor", "output.1.scale.1.00"], check=False)
+    if "DARK_MODE" in cfg:
+        scheme = "BreezeDark" if cfg["DARK_MODE"] == "1" else "BreezeLight"
+        subprocess.run(["plasma-apply-colorscheme", scheme], check=False)
+
+while True:
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.connect(SOCK)
+            cur = {}
+            for line in s.makefile("r"):
+                line = line.strip()
+                if line == "END":
+                    apply_settings(cur)
+                    cur = {}
+                elif "=" in line:
+                    k, v = line.split("=", 1)
+                    cur[k] = v
+    except Exception:
+        time.sleep(2)

@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+import json, os, socket, threading, time, traceback
+import dbus, dbus.mainloop.glib
+from gi.repository import GLib
+
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+SOCK = "/lindroid/notification_socket"
+
+key_to_nid = {}
+nid_to_key = {}
+sock_ref = [None]
+lock = threading.Lock()
+
+def send_sock(line: str):
+    with lock:
+        s = sock_ref[0]
+        if s is not None:
+            try:
+                s.sendall((line + "\n").encode("utf-8"))
+            except Exception:
+                pass
+
+dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+bus = dbus.SessionBus()
+notif_obj = bus.get_object("org.freedesktop.Notifications", "/org/freedesktop/Notifications")
+notif_iface = dbus.Interface(notif_obj, "org.freedesktop.Notifications")
+caps = set(str(c) for c in notif_iface.GetCapabilities())
+
+def on_action(nid, action_key):
+    key = nid_to_key.get(int(nid))
+    if key and str(action_key) == "default":
+        send_sock("OPEN " + key)
+
+def on_replied(nid, text):
+    key = nid_to_key.get(int(nid))
+    if key and str(text).strip():
+        send_sock("REPLY " + key + " " + str(text).replace("\n", " ").strip())
+
+def on_closed(nid, reason):
+    nid = int(nid)
+    key = nid_to_key.pop(nid, None)
+    if key:
+        key_to_nid.pop(key, None)
+        if int(reason) == 2:
+            send_sock("DISMISS " + key)
+
+notif_iface.connect_to_signal("ActionInvoked", on_action)
+notif_iface.connect_to_signal("NotificationReplied", on_replied)
+notif_iface.connect_to_signal("NotificationClosed", on_closed)
+
+def socket_worker():
+    while True:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.connect(SOCK)
+                with lock:
+                    sock_ref[0] = s
+                for raw in s.makefile("r", encoding="utf-8", errors="replace"):
+                    line = raw.strip()
+                    if not line:
+                        continue
+                    data = json.loads(line)
+                    if data.get("event") == "dismissed":
+                        nid = key_to_nid.pop(data.get("key", ""), None)
+                        if nid:
+                            nid_to_key.pop(nid, None)
+                            GLib.idle_add(notif_iface.CloseNotification, dbus.UInt32(nid))
+                        continue
+                    key = data.get("key", "")
+                    app = data.get("app", "Android")
+                    title = data.get("title", "") or app
+                    body = data.get("text", "")
+                    actions = ["default", "Open"]
+                    if data.get("can_reply") and "inline-reply" in caps:
+                        actions.extend(["inline-reply", "Reply"])
+                    rep_id = dbus.UInt32(key_to_nid.get(key, 0))
+                    def show_it(k=key, a=app, r=rep_id, t=title, b=body, ac=actions):
+                        nid = int(notif_iface.Notify(
+                            dbus.String(a),
+                            r,
+                            dbus.String("smartphone"),
+                            dbus.String(t),
+                            dbus.String(b),
+                            dbus.Array([dbus.String(x) for x in ac], signature="s"),
+                            dbus.Dictionary({"category": dbus.String("im.received")}, signature="sv"),
+                            dbus.Int32(-1),
+                        ))
+                        if k:
+                            key_to_nid[k] = nid
+                            nid_to_key[nid] = k
+                        return False
+                    GLib.idle_add(show_it)
+        except Exception:
+            traceback.print_exc()
+            with lock:
+                sock_ref[0] = None
+            time.sleep(2.0)
+
+threading.Thread(target=socket_worker, daemon=True).start()
+GLib.MainLoop().run()

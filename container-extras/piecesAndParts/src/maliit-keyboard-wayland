@@ -1,0 +1,4 @@
+#!/bin/sh
+export EGL_PLATFORM=wayland
+export QT_QPA_PLATFORM=wayland
+exec /usr/bin/maliit-keyboard "$@"

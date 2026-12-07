@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+import datetime, json, socket, subprocess
+
+NL = chr(10)
+import os
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+os.environ.setdefault("WAYLAND_DISPLAY", "wayland-0")
+os.environ.setdefault("QT_QPA_PLATFORM", "wayland")
+SOCK = "/lindroid/telephony_socket"
+
+def send_cmd(cmd):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(3.0)
+        s.connect(SOCK)
+        s.sendall((cmd + NL).encode())
+        return s.makefile("r").readline().strip()
+
+def kdialog(*args):
+    p = subprocess.run(["kdialog", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    return p.returncode, p.stdout.strip()
+
+while True:
+    try:
+        st = json.loads(send_cmd("STATUS"))
+        header = f"Operator: {st.get('operator') or 'Cellular'} - Call: {st.get('state', 'IDLE')} - Dialer Suppress: {'ON' if st.get('suppressDialer') else 'OFF'}"
+    except Exception as e:
+        kdialog("--error", f"Telephony bridge unavailable: {e}")
+        break
+
+    rc, choice = kdialog(
+        "--title", "Lindroid Phone & Messages",
+        "--menu", header,
+        "dial", "Place a Phone Call",
+        "sms", "Send an SMS Message",
+        "inbox", "View Recent SMS Messages (Reply)",
+        "calls", "View Recent Call Log (Call / Block)",
+        "answer", "Answer Incoming Call",
+        "hangup", "Hang Up Active Call",
+        "blacklist", "Manage Call Blacklist",
+        "suppress", "Toggle Android Dialer Suppression"
+    )
+    if rc != 0 or not choice:
+        break
+
+    if choice == "dial":
+        rc2, num = kdialog("--title", "Place Call", "--inputbox", "Enter phone number to dial:")
+        if rc2 == 0 and num:
+            send_cmd(f"DIAL {num}")
+    elif choice == "sms":
+        rc2, num = kdialog("--title", "Send SMS", "--inputbox", "Recipient phone number:")
+        if rc2 == 0 and num:
+            rc3, body = kdialog("--title", f"SMS to {num}", "--inputbox", "Message text:")
+            if rc3 == 0 and body:
+                send_cmd(f"SMS {num} {body}")
+                kdialog("--passivepopup", f"Sent SMS to {num}", "3")
+    elif choice == "inbox":
+        items = json.loads(send_cmd("GET_SMS")).get("items", [])
+        if not items:
+            kdialog("--msgbox", "No recent SMS messages.")
+            continue
+        menu = []
+        for idx, it in enumerate(items):
+            who = it.get("name") or it.get("number") or "Unknown"
+            snippet = (it.get("body") or "").replace(NL, " ")[:48]
+            menu.extend([str(idx), f"{who}: {snippet}"])
+        rc2, pick = kdialog("--title", "Recent SMS (Select to Reply)", "--menu", "Select a thread to reply:", *menu)
+        if rc2 == 0 and pick.isdigit():
+            sel = items[int(pick)]
+            num = sel.get("number", "")
+            rc3, reply = kdialog("--title", f"Reply to {num}", "--inputbox", "Last message:" + NL + sel.get("body", "") + NL + NL + "Your reply:")
+            if rc3 == 0 and reply and num:
+                send_cmd(f"SMS {num} {reply}")
+                kdialog("--passivepopup", f"Sent reply to {num}", "3")
+    elif choice == "calls":
+        items = json.loads(send_cmd("GET_CALLS")).get("items", [])
+        if not items:
+            kdialog("--msgbox", "No recent calls.")
+            continue
+        menu = []
+        for idx, it in enumerate(items):
+            num = it.get("number", "")
+            who = f"{it.get('name')} ({num})" if it.get("name") else num
+            ts = datetime.datetime.fromtimestamp(it.get("date", 0) / 1000.0).strftime("%m/%d %H:%M")
+            menu.extend([str(idx), f"{ts} - {who}"])
+        rc2, pick = kdialog("--title", "Recent Calls", "--menu", "Select a call:", *menu)
+        if rc2 == 0 and pick.isdigit():
+            num = items[int(pick)].get("number", "")
+            rc3, act = kdialog("--title", num, "--menu", f"Action for {num}:", "call", "Call Back", "sms", "Send SMS", "block", "Add to Blacklist")
+            if rc3 == 0 and act == "call":
+                send_cmd(f"DIAL {num}")
+            elif rc3 == 0 and act == "sms":
+                rc4, body = kdialog("--title", f"SMS to {num}", "--inputbox", "Message text:")
+                if rc4 == 0 and body:
+                    send_cmd(f"SMS {num} {body}")
+            elif rc3 == 0 and act == "block":
+                with open("/etc/lindroid/call-blacklist.txt", "a") as f:
+                    f.write(num + NL)
+                kdialog("--passivepopup", f"Blocked {num}", "3")
+    elif choice == "answer":
+        send_cmd("ANSWER")
+    elif choice == "hangup":
+        send_cmd("HANGUP")
+    elif choice == "blacklist":
+        subprocess.run(["/usr/local/bin/lindroid-telephony", "blacklist"], check=False)
+    elif choice == "suppress":
+        subprocess.run(["/usr/local/bin/lindroid-telephony", "suppress-dialer", "toggle"], check=False)

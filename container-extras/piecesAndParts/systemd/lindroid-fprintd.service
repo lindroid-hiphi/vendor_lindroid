@@ -1,0 +1,12 @@
+[Unit]
+Description=Lindroid Android Biometric D-Bus Bridge (net.reactivated.Fprint)
+After=dbus.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/sbin/lindroid-fprintd.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

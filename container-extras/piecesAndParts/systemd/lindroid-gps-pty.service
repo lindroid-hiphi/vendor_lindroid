@@ -1,0 +1,9 @@
+[Unit]
+Description=Bridge /lindroid/gps_socket to /dev/lindroid-gps PTY for gpsd
+StopWhenUnneeded=yes
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/socat PTY,link=/dev/lindroid-gps,raw,echo=0,mode=666 UNIX-CONNECT:/lindroid/gps_socket
+Restart=on-failure
+RestartSec=1
