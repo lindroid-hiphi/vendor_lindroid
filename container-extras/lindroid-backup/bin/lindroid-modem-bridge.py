@@ -83,10 +83,27 @@ BEARER_PATH = f"{MM_ROOT}/Bearer/0"
 BEARER_XML = '<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://freedesktop.org"><node><interface name="org.freedesktop.DBus.Introspectable"><method name="Introspect"><arg type="s" direction="out"/></method></interface><interface name="org.freedesktop.DBus.Properties"><method name="Get"><arg name="i" type="s" direction="in"/><arg name="p" type="s" direction="in"/><arg type="v" direction="out"/></method><method name="GetAll"><arg name="i" type="s" direction="in"/><arg name="a{sv}" direction="out"/></method><signal name="PropertiesChanged"><arg type="s"/><arg type="a{sv}"/><arg type="as"/></signal></interface><interface name="org.freedesktop.ModemManager1.Bearer"><method name="Connect"/><method name="Disconnect"/><property name="Interface" type="s" access="read"/><property name="Connected" type="b" access="read"/><property name="Suspended" type="b" access="read"/><property name="Multiplexed" type="b" access="read"/><property name="Ip4Config" type="a{sv}" access="read"/><property name="Ip6Config" type="a{sv}" access="read"/><property name="Stats" type="a{sv}" access="read"/><property name="ReloadStatsSupported" type="b" access="read"/><property name="IpTimeout" type="u" access="read"/><property name="BearerType" type="u" access="read"/><property name="ProfileId" type="i" access="read"/><property name="Properties" type="a{sv}" access="read"/></interface></node>'
 SMS_XML = '<!DOCTYPE node PUBLIC "-//freedesktop//DTD D-BUS Object Introspection 1.0//EN" "http://freedesktop.org"><node><interface name="org.freedesktop.DBus.Introspectable"><method name="Introspect"><arg type="s" direction="out"/></method></interface><interface name="org.freedesktop.DBus.Properties"><method name="Get"><arg name="i" type="s" direction="in"/><arg name="p" type="s" direction="in"/><arg name="v" direction="out"/></method><method name="GetAll"><arg name="i" type="s" direction="in"/><arg name="a{sv}" direction="out"/></method><signal name="PropertiesChanged"><arg type="s"/><arg type="a{sv}"/><arg type="as"/></signal></interface><interface name="org.freedesktop.ModemManager1.Sms"><method name="Send"/><method name="Store"><arg name="storage" type="u" direction="in"/></method><property name="State" type="u" access="read"/><property name="PduType" type="u" access="read"/><property name="Number" type="s" access="read"/><property name="Text" type="s" access="read"/><property name="Data" type="ay" access="read"/><property name="SMSC" type="s" access="read"/><property name="Validity" type="(uv)" access="read"/><property name="Class" type="i" access="read"/><property name="TeleserviceId" type="u" access="read"/><property name="ServiceCategory" type="u" access="read"/><property name="DeliveryReportRequest" type="b" access="read"/><property name="MessageReference" type="u" access="read"/><property name="Timestamp" type="s" access="read"/><property name="DischargeTimestamp" type="s" access="read"/><property name="DeliveryState" type="u" access="read"/><property name="Storage" type="u" access="read"/></interface></node>'
 
+def _detect_data_iface():
+    import subprocess, re
+    try:
+        out = subprocess.check_output(["ip", "-4", "-o", "addr", "show"], text=True)
+        cands = []
+        for line in out.splitlines():
+            m = re.match(r"^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/(\d+)", line.strip())
+            if m and m.group(1) != "lo":
+                cands.append((0 if m.group(1).startswith("rmnet") else 1, m.group(1), m.group(2), int(m.group(3))))
+        if cands:
+            cands.sort()
+            return cands[0][1], cands[0][2], cands[0][3]
+    except Exception:
+        pass
+    return "wlan0", "127.0.0.1", 8
+
 class BearerObj(dbus.service.Object):
     def __init__(self, bus):
         super().__init__(bus, BEARER_PATH)
-        self.props = {"Interface": dbus.String("lo"), "Connected": dbus.Boolean(True), "Suspended": dbus.Boolean(False), "Multiplexed": dbus.Boolean(False), "Ip4Config": dbus.Dictionary({"method": dbus.UInt32(2), "address": dbus.String("127.0.0.1"), "prefix": dbus.UInt32(8), "gateway": dbus.String("127.0.0.1"), "dns1": dbus.String("127.0.0.1")}, signature="sv"), "Ip6Config": dbus.Dictionary({"method": dbus.UInt32(0)}, signature="sv"), "Stats": dbus.Dictionary({}, signature="sv"), "ReloadStatsSupported": dbus.Boolean(False), "IpTimeout": dbus.UInt32(20), "BearerType": dbus.UInt32(1), "ProfileId": dbus.Int32(-1), "Properties": dbus.Dictionary({"apn": dbus.String("mms"), "apn-type": dbus.UInt32(8), "ip-type": dbus.UInt32(1)}, signature="sv")}
+        iface, ipaddr, pfx = "lo", "127.0.0.1", 8
+        self.props = {"Interface": dbus.String(iface), "Connected": dbus.Boolean(True), "Suspended": dbus.Boolean(False), "Multiplexed": dbus.Boolean(False), "Ip4Config": dbus.Dictionary({"method": dbus.UInt32(2), "address": dbus.String(ipaddr), "prefix": dbus.UInt32(pfx), "gateway": dbus.String(ipaddr), "dns1": dbus.String("127.0.0.1")}, signature="sv"), "Ip6Config": dbus.Dictionary({"method": dbus.UInt32(0)}, signature="sv"), "Stats": dbus.Dictionary({}, signature="sv"), "ReloadStatsSupported": dbus.Boolean(False), "IpTimeout": dbus.UInt32(20), "BearerType": dbus.UInt32(1), "ProfileId": dbus.Int32(-1), "Properties": dbus.Dictionary({"apn": dbus.String("mms"), "apn-type": dbus.UInt32(5), "ip-type": dbus.UInt32(1)}, signature="sv")}
     def all_interfaces(self): return dbus.Dictionary({IFACE_BEARER: dbus.Dictionary(self.props, signature="sv")}, signature="sa{sv}")
     @dbus.service.method(dbus.INTROSPECTABLE_IFACE, in_signature="", out_signature="s")
     def Introspect(self): return BEARER_XML
@@ -98,7 +115,6 @@ class BearerObj(dbus.service.Object):
     def Get(self, iface, prop): return self.props[prop]
     @dbus.service.method(IFACE_PROPS, in_signature="s", out_signature="a{sv}")
     def GetAll(self, iface):
-        print("SmsObj.GetAll called:", iface, "data_len=", len(self.props["Data"]), flush=True)
         return dbus.Dictionary(self.props, signature="sv")
     @dbus.service.signal(IFACE_PROPS, signature="sa{sv}as")
     def PropertiesChanged(self, iface, changed, invalidated): pass
@@ -199,7 +215,7 @@ class SmsObj(dbus.service.Object):
         self.props = {
             "State": dbus.UInt32(state), "PduType": dbus.UInt32(pdu_type),
             "Number": dbus.String(number or ""), "Text": dbus.String(text or ""),
-            "Data": dbus.Array([dbus.Byte(x) for x in (data or b"")], signature="y", variant_level=1), "SMSC": dbus.String(""),
+            "Data": dbus.Array([dbus.Byte(x) for x in (data or b"")], signature="y"), "SMSC": dbus.String(""),
             "Validity": dbus.Struct((dbus.UInt32(0), dbus.UInt32(0, variant_level=1)), signature="uv"),
             "Class": dbus.Int32(-1), "TeleserviceId": dbus.UInt32(0), "ServiceCategory": dbus.UInt32(0),
             "DeliveryReportRequest": dbus.Boolean(False), "MessageReference": dbus.UInt32(0),
@@ -288,7 +304,7 @@ class LindroidModem(dbus.service.Object):
         self.bus, self.calls, self.sms_list, self.call_seq, self.sms_seq = bus, {}, {}, 0, 0
         op = st.get("operator", "")
         op_code = st.get("operatorCode", "")
-        own = [dbus.String(st["ownNumber"])] if st.get("ownNumber") else []
+        own = [dbus.String(str(st['ownNumber']).lstrip('+'))] if st.get("ownNumber") else []
         self.modem_props = {
             "Sim": dbus.ObjectPath(SIM_PATH), "SimSlots": dbus.Array([dbus.ObjectPath(SIM_PATH)], signature="o"), "PrimarySimSlot": dbus.UInt32(1),
             "Bearers": dbus.Array([dbus.ObjectPath(BEARER_PATH)], signature="o"), "SupportedCapabilities": dbus.Array([dbus.UInt32(76)], signature="u"),
@@ -505,6 +521,10 @@ class LindroidModem(dbus.service.Object):
             print("MM CreateSms signal err:", e, flush=True)
         return spath
 
+    @dbus.service.method(IFACE_MODEM, out_signature="ao")
+    def ListBearers(self):
+        return dbus.Array([dbus.ObjectPath(BEARER_PATH)], signature="o")
+
     @dbus.service.method(IFACE_MSG, out_signature="ao")
     def List(self): return dbus.Array(list(self.sms_list.keys()), signature="o")
 
@@ -545,7 +565,18 @@ class LindroidModem(dbus.service.Object):
                 self.msg_props["Messages"] = dbus.Array(list(self.sms_list.keys()), signature="o")
                 self.Added(spath, dbus.Boolean(True))
             else:
-                deliver_incoming_mms_to_spacebar(sender, ev.get("text", ""), ev.get("attachments", []))
+                import importlib, lindroid_mms_helper; importlib.reload(lindroid_mms_helper)
+                pdu_b64 = ev.get("pduBase64", "")
+                if pdu_b64:
+                    reannounce_bearer()
+                    wap_pdu = lindroid_mms_helper.register_incoming_mms_wap_push(sender, pdu_b64)
+                    sobj = SmsObj(self.bus, spath, sender, "", state=3, pdu_type=1, data=wap_pdu)
+                    self.sms_list[spath] = sobj
+                    self.msg_props["Messages"] = dbus.Array(list(self.sms_list.keys()), signature="o")
+                    self.Added(spath, dbus.Boolean(True))
+                    print("MM Added incoming MMS WAP Push:", spath, sender, "wap_len=", len(wap_pdu), flush=True)
+                else:
+                    lindroid_mms_helper.deliver_incoming_mms_to_spacebar(sender, ev.get("text", ""), ev.get("attachments", []))
 
     @dbus.service.method(IFACE_PROPS, in_signature="ss", out_signature="v")
     def Get(self, iface, prop):
@@ -579,8 +610,15 @@ class ObjectManager(dbus.service.Object):
     @dbus.service.method(IFACE_PROPS, in_signature="s", out_signature="a{sv}")
     def GetAll(self, iface): return dbus.Dictionary(self.root_props, signature="sv")
 
+    @dbus.service.signal("org.freedesktop.DBus.ObjectManager", signature="oa{sa{sv}}")
+    def InterfacesAdded(self, path, interfaces): pass
+
+    @dbus.service.signal("org.freedesktop.DBus.ObjectManager", signature="oas")
+    def InterfacesRemoved(self, path, interfaces): pass
+
     @dbus.service.method(IFACE_OM, out_signature="a{oa{sa{sv}}}")
     def GetManagedObjects(self):
+        GLib.timeout_add(400, reannounce_bearer)
         objs = {dbus.ObjectPath(MODEM_PATH): self.modem.all_interfaces(), dbus.ObjectPath(SIM_PATH): self.sim.all_interfaces(), dbus.ObjectPath(BEARER_PATH): self.bearer.all_interfaces()}
         for sp, sobj in self.modem.sms_list.items():
             objs[dbus.ObjectPath(sp)] = sobj.all_interfaces()
@@ -601,6 +639,16 @@ om.InterfacesAdded(dbus.ObjectPath(MODEM_PATH), om.modem.all_interfaces())
 om.InterfacesAdded(dbus.ObjectPath(SIM_PATH), om.sim.all_interfaces())
 om.InterfacesAdded(dbus.ObjectPath(BEARER_PATH), om.bearer.all_interfaces())
 
+def reannounce_bearer():
+    try:
+        om.InterfacesRemoved(dbus.ObjectPath(BEARER_PATH), dbus.Array([IFACE_BEARER], signature="s"))
+        om.InterfacesAdded(dbus.ObjectPath(BEARER_PATH), om.bearer.all_interfaces())
+        om.bearer.PropertiesChanged(IFACE_BEARER, {"Connected": dbus.Boolean(True), "Interface": dbus.String("lo")}, dbus.Array([], signature="s"))
+        om.modem.PropertiesChanged(IFACE_MODEM, {"State": dbus.Int32(11)}, dbus.Array([], signature="s"))
+    except Exception as e:
+        print("reannounce_bearer err:", e, flush=True)
+    return False
+
 def socket_loop():
     while True:
         try:
@@ -611,5 +659,6 @@ def socket_loop():
         except Exception:
             time.sleep(2)
 
+GLib.timeout_add_seconds(3, reannounce_bearer)
 threading.Thread(target=socket_loop, daemon=True).start()
 GLib.MainLoop().run()

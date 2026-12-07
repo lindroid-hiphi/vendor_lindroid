@@ -543,6 +543,7 @@ public class TelephonySocketServer {
     }
 
     private void handleWapPushMms(byte[] pdu) {
+        Log.i(TAG, "WAP_PUSH received len=" + (pdu != null ? pdu.length : -1));
         if (pdu == null || pdu.length < 8) return;
         try {
             String loc = null;
@@ -556,31 +557,28 @@ public class TelephonySocketServer {
                 }
             } catch (Throwable ignored) {}
             if (loc == null || loc.isEmpty()) {
-                for (int i = 0; i < pdu.length - 8; i++) {
-                    if ((pdu[i] & 0xFF) == 0x83) {
-                        int start = i + 1;
-                        while (start < pdu.length && (pdu[start] & 0xFF) < 0x20) start++;
-                        int end = start;
-                        while (end < pdu.length && pdu[end] != 0) end++;
-                        String cand = new String(pdu, start, end - start, StandardCharsets.ISO_8859_1);
-                        if (cand.endsWith("=") && end + 1 < pdu.length) {
-                            int end2 = end + 1;
-                            while (end2 < pdu.length && (pdu[end2] & 0xFF) >= 0x21 && (pdu[end2] & 0xFF) <= 0x7E) end2++;
-                            if (end2 > end + 1) cand += new String(pdu, end + 1, end2 - (end + 1), StandardCharsets.ISO_8859_1);
-                        }
-                        if (cand.startsWith("http://") || cand.startsWith("https://")) { loc = cand; break; }
+                String rawAscii = new String(pdu, StandardCharsets.ISO_8859_1);
+                int hIdx = rawAscii.indexOf("http://");
+                if (hIdx < 0) hIdx = rawAscii.indexOf("https://");
+                if (hIdx >= 0) {
+                    int end = hIdx;
+                    while (end < pdu.length && pdu[end] != 0 && (pdu[end] & 0xFF) >= 0x21 && (pdu[end] & 0xFF) <= 0x7E) end++;
+                    loc = rawAscii.substring(hIdx, end);
+                    if (loc.endsWith("=") && end < pdu.length) {
+                        int start2 = end;
+                        while (start2 < pdu.length && ((pdu[start2] & 0xFF) < 0x21 || (pdu[start2] & 0xFF) > 0x7E)) start2++;
+                        int end2 = start2;
+                        while (end2 < pdu.length && (pdu[end2] & 0xFF) >= 0x21 && (pdu[end2] & 0xFF) <= 0x7E) end2++;
+                        if (end2 > start2) loc += rawAscii.substring(start2, end2);
                     }
                 }
             }
-            if (loc == null || !seenContentLocations.add(loc)) return;
-            new File("/data/lindroid/mnt/mms").mkdirs();
-            File outPdu = new File("/data/lindroid/mnt/mms/incoming_" + System.currentTimeMillis() + ".pdu");
-            Uri contentUri = Uri.parse("content://org.lindroid.ui.mmsprovider/" + outPdu.getName());
-            Intent cbIntent = new Intent("org.lindroid.ui.MMS_DOWNLOADED").setPackage(ctx.getPackageName())
-                    .putExtra("pdu_path", outPdu.getAbsolutePath()).putExtra("sender", parseMmsFrom(pdu, pdu.length));
-            android.app.PendingIntent dlPi = android.app.PendingIntent.getBroadcast(
-                    ctx, (int) (System.currentTimeMillis() & 0xffff), cbIntent,
-                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);
+            if (loc == null) {
+                StringBuilder hex = new StringBuilder();
+                for (byte b : pdu) hex.append(String.format("%02x", b));
+                Log.i(TAG, "WAP_PUSH loc=null hex=" + hex);
+                return;
+            }
             SmsManager sm = ctx.getSystemService(SmsManager.class);
             if (sm == null) sm = SmsManager.getDefault();
             android.os.Bundle cfg = null;
@@ -591,16 +589,128 @@ public class TelephonySocketServer {
                         int end = i + 1;
                         while (end < pdu.length && pdu[end] != 0) end++;
                         String tid = new String(pdu, i + 1, end - (i + 1), StandardCharsets.ISO_8859_1).trim();
-                        if (!tid.isEmpty() && (cfg == null || !cfg.getBoolean("appendTransactionId", false))) {
-                            loc = loc + tid;
+                        if (!tid.isEmpty()) {
+                            if (cfg == null || !cfg.getBoolean("appendTransactionId", false)) {
+                                loc = loc + tid;
+                            }
+                            break;
                         }
-                        break;
                     }
                 }
             }
+            if (!seenContentLocations.add(String.valueOf(java.util.Arrays.hashCode(pdu)))) {
+                Log.i(TAG, "WAP_PUSH duplicate loc=" + loc);
+                return;
+            }
+            new File("/data/lindroid/mnt/mms").mkdirs();
+            File outPdu = new File("/data/lindroid/mnt/mms/incoming_" + System.currentTimeMillis() + ".pdu");
+            Uri contentUri = Uri.parse("content://org.lindroid.ui.mmsprovider/" + outPdu.getName());
+            Intent cbIntent = new Intent("org.lindroid.ui.MMS_DOWNLOADED").setPackage(ctx.getPackageName())
+                    .putExtra("pdu_path", outPdu.getAbsolutePath()).putExtra("sender", parseMmsFrom(pdu, pdu.length));
+            android.app.PendingIntent dlPi = android.app.PendingIntent.getBroadcast(
+                    ctx, (int) (System.currentTimeMillis() & 0xffff), cbIntent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);
             Log.i(TAG, "Downloading incoming MMS from " + loc + " -> " + outPdu.getName());
             sm.downloadMultimediaMessage(ctx, loc, contentUri, cfg, dlPi);
         } catch (Exception e) { Log.w(TAG, "handleWapPushMms err", e); }
+    }
+
+    private String mimeToExt(String ct) {
+        if (ct == null) return "bin";
+        String m = ct.split(";")[0].trim().toLowerCase(java.util.Locale.US);
+        switch (m) {
+            case "image/jpeg": case "image/jpg": return "jpg";
+            case "image/png": return "png";
+            case "image/gif": return "gif";
+            case "image/webp": return "webp";
+            case "image/heic": return "heic";
+            case "image/heif": return "heif";
+            case "video/mp4": return "mp4";
+            case "video/3gpp": return "3gp";
+            case "video/3gpp2": return "3g2";
+            case "video/webm": return "webm";
+            case "audio/amr": return "amr";
+            case "audio/amr-wb": return "awb";
+            case "audio/mpeg": case "audio/mp3": return "mp3";
+            case "audio/mp4": case "audio/aac": case "audio/m4a": return "m4a";
+            case "audio/ogg": case "application/ogg": return "ogg";
+            case "audio/wav": case "audio/x-wav": return "wav";
+            case "text/x-vcard": case "text/vcard": return "vcf";
+            case "text/calendar": return "ics";
+            case "application/pdf": return "pdf";
+            default:
+                int slash = m.indexOf('/');
+                return slash > 0 ? m.substring(slash + 1).replaceAll("[^a-z0-9]", "") : "bin";
+        }
+    }
+
+    private void saveMmsPart(String ct, byte[] partData, StringBuilder text, JSONArray files, long ts, int idx) {
+        if (partData == null || partData.length == 0) return;
+        String m = ct != null ? ct.split(";")[0].trim().toLowerCase(java.util.Locale.US) : "";
+        if (m.contains("smil")) return;
+        if ("text/plain".equals(m)) {
+            String s = new String(partData, StandardCharsets.UTF_8).trim();
+            if (!s.isEmpty()) {
+                if (text.length() > 0) text.append("\n");
+                text.append(s);
+            }
+            return;
+        }
+        String ext = mimeToExt(m);
+        if (ext.isEmpty()) ext = "bin";
+        File out = new File("/data/lindroid/mnt/mms/dl_" + ts + "_" + idx + "." + ext);
+        try (FileOutputStream fos = new FileOutputStream(out)) { fos.write(partData); }
+        catch (Exception ignored) { return; }
+        if (out.exists() && out.length() > 0) {
+            out.setReadable(true, false);
+            files.put("/lindroid/mms/" + out.getName());
+        }
+    }
+
+    private int[] readUintvar(byte[] d, int off) {
+        int val = 0, i = off;
+        while (i < d.length) {
+            int b = d[i++] & 0xFF;
+            val = (val << 7) | (b & 0x7F);
+            if ((b & 0x80) == 0) break;
+        }
+        return new int[]{val, i};
+    }
+
+    private String decodeWspContentType(byte[] d, int off, int end) {
+        if (off >= end) return "application/octet-stream";
+        String[] wk = {"*/*","text/*","text/html","text/plain","text/x-hdml","text/x-ttml","text/x-vCalendar","text/x-vCard",
+            "text/vnd.wap.wml","text/vnd.wap.wmlscript","text/vnd.wap.wta-event","multipart/*","multipart/mixed",
+            "multipart/form-data","multipart/byterantes","multipart/alternative","application/*","application/java-vm",
+            "application/x-www-form-urlencoded","application/x-hdmlc","application/vnd.wap.wmlc","application/vnd.wap.wmlscriptc",
+            "application/vnd.wap.wta-eventc","application/vnd.wap.uaprof","application/vnd.wap.wtls-ca-certificate",
+            "application/vnd.wap.wtls-user-certificate","application/x-x509-ca-cert","application/x-x509-user-cert",
+            "image/*","image/gif","image/jpeg","image/tiff","image/png","image/vnd.wap.wbmp","application/vnd.wap.multipart.*",
+            "application/vnd.wap.multipart.mixed","application/vnd.wap.multipart.form-data","application/vnd.wap.multipart.byteranges",
+            "application/vnd.wap.multipart.alternative","application/xml","text/xml","application/vnd.wap.wbxml",
+            "application/x-x968-cross-cert","application/x-x968-ca-cert","application/x-x968-user-cert","text/vnd.wap.si",
+            "application/vnd.wap.sic","text/vnd.wap.sl","application/vnd.wap.slc","text/vnd.wap.co","application/vnd.wap.coc",
+            "application/vnd.wap.multipart.related","application/vnd.wap.sia","text/vnd.wap.connectivity-xml",
+            "application/vnd.wap.connectivity-wbxml","application/pkcs7-mime","application/vnd.wap.hashed-certificate",
+            "application/vnd.wap.signed-certificate","application/vnd.wap.cert-response","application/xhtml+xml",
+            "application/wml+xml","text/css","application/vnd.wap.mms-message","application/vnd.wap.rollover-certificate",
+            "application/vnd.wap.locc+wbxml","application/vnd.wap.loc+xml","application/vnd.syncml.dm+wbxml",
+            "application/vnd.syncml.dm+xml","application/vnd.syncml.notification","application/vnd.wap.xhtml+xml",
+            "application/vnd.wv.csp.cir","application/vnd.oma.dd+xml","application/vnd.oma.drm.message",
+            "application/vnd.oma.drm.content","application/vnd.oma.drm.rights+xml","application/vnd.oma.drm.rights+wbxml"};
+        int first = d[off] & 0xFF;
+        if (first <= 31) {
+            off = (first == 31) ? readUintvar(d, off + 1)[1] : (off + 1);
+            if (off >= end) return "application/octet-stream";
+            first = d[off] & 0xFF;
+        }
+        if ((first & 0x80) != 0) {
+            int code = first & 0x7F;
+            return code < wk.length ? wk[code] : "application/octet-stream";
+        }
+        int sEnd = off;
+        while (sEnd < end && d[sEnd] != 0) sEnd++;
+        return new String(d, off, sEnd - off, StandardCharsets.ISO_8859_1).trim();
     }
 
     private void parseAndEmitDownloadedMmsPdu(File pduFile, String fallbackSender) {
@@ -610,31 +720,77 @@ public class TelephonySocketServer {
             String parsed = parseMmsFrom(data, 512);
             String sender = !parsed.isEmpty() ? parsed : (fallbackSender != null ? fallbackSender : "");
             JSONArray files = new JSONArray();
+            StringBuilder text = new StringBuilder();
+            long ts = System.currentTimeMillis();
             int idx = 0;
-            for (int i = 0; i < data.length - 4; i++) {
-                if ((data[i] & 0xFF) == 0xFF && (data[i + 1] & 0xFF) == 0xD8 && (data[i + 2] & 0xFF) == 0xFF) {
-                    int end = -1;
-                    for (int j = i + 3; j < data.length - 1; j++) {
-                        if ((data[j] & 0xFF) == 0xFF && (data[j + 1] & 0xFF) == 0xD9) { end = j + 2; break; }
+
+            try {
+                Class<?> parserCls = Class.forName("com.google.android.mms.pdu.PduParser");
+                Object parser = parserCls.getConstructor(byte[].class, boolean.class).newInstance(data, false);
+                Object genPdu = parserCls.getMethod("parse").invoke(parser);
+                if (genPdu != null) {
+                    Object body = genPdu.getClass().getMethod("getBody").invoke(genPdu);
+                    if (body != null) {
+                        int n = (Integer) body.getClass().getMethod("getPartsNum").invoke(body);
+                        for (int i = 0; i < n; i++) {
+                            Object part = body.getClass().getMethod("getPart", int.class).invoke(body, i);
+                            byte[] ctB = (byte[]) part.getClass().getMethod("getContentType").invoke(part);
+                            byte[] pB = (byte[]) part.getClass().getMethod("getData").invoke(part);
+                            String ct = ctB != null ? new String(ctB, StandardCharsets.ISO_8859_1) : "application/octet-stream";
+                            saveMmsPart(ct, pB, text, files, ts, idx++);
+                        }
                     }
-                    if (end > i + 64) {
-                        File imgOut = new File("/data/lindroid/mnt/mms/dl_" + System.currentTimeMillis() + "_" + (idx++) + ".jpg");
-                        try (FileOutputStream fos = new FileOutputStream(imgOut)) { fos.write(data, i, end - i); }
-                        imgOut.setReadable(true, false);
-                        files.put("/lindroid/mms/" + imgOut.getName());
-                        i = end - 1;
+                }
+            } catch (Throwable ignored) {}
+
+            if (files.length() == 0 && text.length() == 0) {
+                // Binary WSP multipart fallback: locate Content-Type (0x84) near end of MMS headers
+                int bodyOff = -1;
+                for (int i = 2; i < Math.min(data.length - 4, 1024); i++) {
+                    if ((data[i] & 0xFF) == 0x84) {
+                        int v = data[i + 1] & 0xFF;
+                        if (v <= 31) {
+                            int[] u = (v == 31) ? readUintvar(data, i + 2) : new int[]{v, i + 2};
+                            int nxt = u[1], vlen = u[0];
+                            if (nxt < data.length) {
+                                int ctCode = data[nxt] & 0xFF;
+                                if (ctCode == 0xB3 || ctCode == 0xA3 || ctCode == 0xA2 || ctCode == 0xA6) {
+                                    bodyOff = nxt + vlen;
+                                    break;
+                                }
+                            }
+                        } else if (v == 0xB3 || v == 0xA3 || v == 0xA2 || v == 0xA6) {
+                            bodyOff = i + 2;
+                            break;
+                        }
+                    }
+                }
+                if (bodyOff > 0) {
+                    int[] cnt = readUintvar(data, bodyOff);
+                    int pCount = cnt[0], pos = cnt[1];
+                    for (int p = 0; p < pCount && pos < data.length; p++) {
+                        int[] hLen = readUintvar(data, pos);
+                        int[] dLen = readUintvar(data, hLen[1]);
+                        int hStart = dLen[1], hEnd = hStart + hLen[0], dEnd = hEnd + dLen[0];
+                        if (dEnd > data.length) break;
+                        String ct = decodeWspContentType(data, hStart, hEnd);
+                        byte[] slice = java.util.Arrays.copyOfRange(data, hEnd, dEnd);
+                        saveMmsPart(ct, slice, text, files, ts, idx++);
+                        pos = dEnd;
                     }
                 }
             }
-            if (files.length() == 0) return;
-            JSONObject o = new JSONObject().put("event", "MMS_RECEIVED").put("id", System.currentTimeMillis())
+
+            if (files.length() == 0 && text.length() == 0) return;
+            JSONObject o = new JSONObject().put("event", "MMS_RECEIVED").put("id", ts)
                     .put("sender", sender).put("name", lookupContact(sender))
-                    .put("date", System.currentTimeMillis()).put("text", "").put("attachments", files);
+                    .put("date", ts).put("text", text.toString()).put("attachments", files)
+                    .put("pduBase64", android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP));
             byte[] msg = (o.toString() + (char) 10).getBytes(StandardCharsets.UTF_8);
             for (LocalSocket c : clients) {
                 try { OutputStream os = c.getOutputStream(); os.write(msg); os.flush(); } catch (Exception ignored) {}
             }
-            Log.i(TAG, "Emitted background downloaded MMS sender=" + sender + " files=" + files.length());
+            Log.i(TAG, "Emitted background downloaded MMS sender=" + sender + " files=" + files.length() + " textLen=" + text.length());
             pduFile.delete();
         } catch (Exception e) { Log.w(TAG, "parseAndEmitDownloadedMmsPdu err", e); }
     }

@@ -72,7 +72,7 @@ def start_mms_httpd():
     for port in (80, 19876):
         try:
             socketserver.ThreadingTCPServer.allow_reuse_address = True
-            srv = socketserver.ThreadingTCPServer(("127.0.0.1", port), _MmsHttpHandler)
+            srv = socketserver.ThreadingTCPServer(("0.0.0.0", port), _MmsHttpHandler)
             threading.Thread(target=srv.serve_forever, daemon=True).start()
             print("MMS httpd listening on 127.0.0.1:" + str(port), flush=True)
         except Exception as e:
@@ -132,7 +132,7 @@ def make_notification_ind(sender, text, attachments):
     hdr += b"\x8A\x80"
     sz = max(1, (len(pdu).bit_length() + 7) // 8)
     hdr += b"\x8E" + bytes([sz]) + len(pdu).to_bytes(sz, "big")
-    hdr += b"\x88\x06\x80\x04\x70\xdb\xd8\x80"
+    hdr += b"\x88\x06\x81\x04\x00\x01\x51\x80"
     hdr += b"\x83" + url + b"\x00"
     return b"\x01\x06\x03\xBE\xAF\x84" + bytes(hdr)
 
@@ -141,112 +141,171 @@ def sync_spacebar_mmsc(mccmnc, op_name=""):
     rc = "/home/lindroid/.config/spacebarrc"
     for grp in ("MMSSettings", "MMS Settings", "Multimedia messages", "MMS", "General"):
         subprocess.run(["runuser", "-u", "lindroid", "--", "kwriteconfig6", "--file", rc, "--group", grp, "--key", "mmsc", local_mmsc], check=False)
-        subprocess.run(["runuser", "-u", "lindroid", "--", "kwriteconfig6", "--file", rc, "--group", grp, "--key", "mmsProxy", ""], check=False)
-        subprocess.run(["runuser", "-u", "lindroid", "--", "kwriteconfig6", "--file", rc, "--group", grp, "--key", "mmsPort", "80"], check=False)
+        subprocess.run(["runuser", "-u", "lindroid", "--", "kwriteconfig6", "--file", rc, "--group", grp, "--key", "mmsProxy", "127.0.0.1"], check=False)
+        subprocess.run(["runuser", "-u", "lindroid", "--", "kwriteconfig6", "--file", rc, "--group", grp, "--key", "mmsPort", "19876"], check=False)
         subprocess.run(["runuser", "-u", "lindroid", "--", "kwriteconfig6", "--file", rc, "--group", grp, "--key", "autoDownload", "--type", "bool", "true"], check=False)
 
 
+
+def _qt6_attachments_folder(phone: str) -> str:
+    import ctypes
+    qt = ctypes.CDLL("libQt6Core.so.6")
+    qhash_sv = qt._Z5qHash11QStringViewm
+    qhash_sv.argtypes = [ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_size_t]
+    qhash_sv.restype = ctypes.c_size_t
+    u16 = phone.encode("utf-16-le")
+    buf = ctypes.create_string_buffer(u16)
+    hval = qhash_sv(len(phone), ctypes.cast(buf, ctypes.c_void_p), 0)
+    return str(hval & 0xFFFFFFFF)
+
 def deliver_incoming_mms_to_spacebar(sender, text, attachments):
     import sqlite3, shutil, json, zlib
-    phone = "".join(ch for ch in str(sender) if ch.isdigit() or ch == "+")
-    if len(phone) == 10 and phone.isdigit():
-        phone = "+1" + phone
+    digits = "".join(ch for ch in str(sender) if ch.isdigit())
+    last10 = digits[-10:] if len(digits) >= 10 else digits
+    phone = f"+1 {last10[:3]}-{last10[3:6]}-{last10[6:]}" if len(last10) == 10 else str(sender).strip()
     db_path = "/home/lindroid/.local/share/spacebar/messages.sqlite"
-    att_root = "/home/lindroid/.local/share/spacebar/attachments"
+    att_root = os.path.join("/home/lindroid/.local/share/spacebar/attachments", _qt6_attachments_folder(phone))
 
     subprocess.run(["runuser", "-u", "lindroid", "--", "killall", "-TERM", "spacebar-daemon"], check=False)
-    time.sleep(0.15)
-
-    con = sqlite3.connect(db_path, timeout=10.0)
-    con.execute("PRAGMA busy_timeout = 5000")
-    for (p,) in con.execute("SELECT DISTINCT phoneNumber FROM Messages").fetchall():
-        digits = "".join(ch for ch in str(p or "") if ch.isdigit())
-        if digits and digits[-10:] == phone[-10:]:
-            phone = p
-            break
-
-    sub = None
-    for (att_str,) in con.execute("SELECT attachments FROM Messages WHERE phoneNumber = ? AND attachments LIKE '%fileName%' ORDER BY time DESC LIMIT 10", (phone,)).fetchall():
-        try:
-            for item in json.loads(att_str):
-                fn = item.get("fileName", "")
-                if fn and os.path.isdir(att_root):
-                    for d in os.listdir(att_root):
-                        if os.path.isfile(os.path.join(att_root, d, fn)):
-                            sub = d
-                            break
-                if sub: break
-        except Exception:
-            pass
-        if sub: break
-    if not sub:
-        # Qt6 qHash(QString) uses SipHash/DJB-style seed 0; check via python/ctypes or fallback to crc32
-        sub = str(zlib.crc32(phone.encode("utf-16le")) & 0x7fffffff)
-    dst_dir = os.path.join(att_root, sub)
-    os.makedirs(dst_dir, exist_ok=True)
-
-    atts_json = []
+    time.sleep(0.2)
+    con = sqlite3.connect(db_path, timeout=30.0)
+    now_ms = int(time.time() * 1000)
+    if not text:
+        prev = con.execute(
+            "SELECT id, text, time FROM Messages WHERE phoneNumber = ? AND sentByMe = 0 AND (attachments IS NULL OR attachments = '') ORDER BY time DESC LIMIT 1",
+            (phone,)
+        ).fetchone()
+        if prev and prev[1] and (now_ms - int(prev[2])) <= 60000:
+            text = str(prev[1])
+            con.execute("DELETE FROM Messages WHERE id = ?", (prev[0],))
+    msg_id = uuid.uuid4().hex[:10]
+    os.makedirs(att_root, exist_ok=True)
+    att_list = []
     smil_parts = []
-    total_sz = 0
+    EXT_MIME = {
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+        ".gif": "image/gif", ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heif",
+        ".mp4": "video/mp4", ".3gp": "video/3gpp", ".3g2": "video/3gpp2", ".webm": "video/webm",
+        ".amr": "audio/amr", ".awb": "audio/amr-wb", ".mp3": "audio/mpeg",
+        ".m4a": "audio/mp4", ".ogg": "audio/ogg", ".wav": "audio/wav",
+        ".vcf": "text/x-vcard", ".ics": "text/calendar", ".pdf": "application/pdf"
+    }
     for src in (attachments or []):
-        if not os.path.isfile(src):
+        if not os.path.exists(src):
             continue
-        ext = os.path.splitext(src)[1].lower() or ".jpg"
+        ext = os.path.splitext(src)[1].lower() or ".bin"
         if ext == ".jpeg":
             ext = ".jpg"
-        mime = mimetypes.guess_type(src)[0] or "image/jpeg"
+        mime = EXT_MIME.get(ext) or mimetypes.guess_type(src)[0] or "application/octet-stream"
         icon = mime.replace("/", "-")
         fname = uuid.uuid4().hex[:15] + ext
-        disp_name = os.path.splitext(os.path.basename(src))[0] + ext
-        dst = os.path.join(dst_dir, fname)
+        dst = os.path.join(att_root, fname)
         shutil.copy2(src, dst)
         os.chmod(dst, 0o664)
-        sz = os.path.getsize(dst)
-        total_sz += sz
-        atts_json.append({
+        shutil.chown(dst, "lindroid", "lindroid")
+        disp_name = os.path.splitext(os.path.basename(src))[0] + ext
+        att_list.append({
             "fileName": fname,
             "iconName": icon,
             "mimeType": mime,
             "name": disp_name,
-            "size": sz,
+            "size": os.path.getsize(dst),
             "text": ""
         })
         if mime.startswith("image/"):
             smil_parts.append(f'<img src="{disp_name}" region="Image" />')
         elif mime.startswith("video/"):
             smil_parts.append(f'<video src="{disp_name}" region="Image" />')
+        elif mime.startswith("audio/"):
+            smil_parts.append(f'<audio src="{disp_name}" />')
         else:
             smil_parts.append(f'<ref src="{disp_name}" />')
-
-    clean_text = (text or "").strip()
-    if clean_text:
-        tb = clean_text.encode("utf-8")
-        total_sz += len(tb)
-        atts_json.append({
+    if text:
+        att_list.append({
             "fileName": "",
             "iconName": "text-plain",
             "mimeType": "text/plain",
             "name": "text01.txt",
-            "size": len(tb),
-            "text": clean_text
+            "size": len(text.encode("utf-8")),
+            "text": text
         })
         smil_parts.append('<text src="text01.txt" region="Text" />')
-
-    smil = '<smil><head><layout><root-layout/><region id="Image" fit="meet" top="0" left="0" height="80%" width="100%"/><region id="Text" top="80%" left="0" height="20%" width="100%"/></layout></head><body><par dur="5000ms">' + "".join(smil_parts) + '</par></body></smil>'
-    msg_id = uuid.uuid4().hex[:10]
-    now_ms = int(time.time() * 1000)
-
+    smil = f'<smil><head><layout><root-layout/><region id="Image" fit="meet" top="0" left="0" height="80%" width="100%"/><region id="Text" top="80%" left="0" height="20%" width="100%"/></layout></head><body><par dur="5000ms">{"".join(smil_parts)}</par></body></smil>'
     con.execute(
-        "INSERT INTO Messages (id, phoneNumber, text, time, read, delivered, sentByMe, attachments, smil, fromNumber, messageId, deliveryReport, readReport, pendingDownload, contentLocation, expires, size) VALUES (?, ?, ?, ?, 0, 1, 0, ?, ?, ?, ?, 0, 0, 0, ?, 0, ?)",
-        (msg_id, phone, "", now_ms, json.dumps(atts_json), smil, phone, msg_id, "", total_sz)
+        "INSERT INTO Messages (id, phoneNumber, text, time, read, delivered, sentByMe, attachments, smil, fromNumber, messageId, tapbacks) VALUES (?, ?, ?, ?, 0, 1, 0, ?, ?, ?, ?, NULL)",
+        (msg_id, phone, None if att_list else text, now_ms, json.dumps(att_list) if att_list else None, smil if att_list else None, phone, msg_id)
     )
     con.commit()
     con.close()
+    subprocess.Popen(
+        ["runuser", "-u", "lindroid", "--", "env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "/usr/lib/aarch64-linux-gnu/libexec/spacebar-daemon"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    body = text or f"{len([a for a in att_list if a['fileName']])} attachment(s)"
+    notify_py = (
+        "import subprocess, sys, time; "
+        "p = subprocess.Popen(['gdbus', 'monitor', '--session', '--dest', 'org.freedesktop.Notifications', '--object-path', '/org/freedesktop/Notifications'], stdout=subprocess.PIPE, text=True); "
+        "r = subprocess.check_output(['gdbus', 'call', '--session', '--dest', 'org.freedesktop.Notifications', '--object-path', '/org/freedesktop/Notifications', '--method', 'org.freedesktop.Notifications.Notify', 'Messages', '0', 'org.kde.spacebar', sys.argv[1], sys.argv[2], '[\"default\", \"Open\"]', '{\"desktop-entry\": <\"org.kde.spacebar\">}', '6000'], text=True); "
+        "nid = r.strip().strip('(),').split()[-1]; t0 = time.time(); "
+        "[(subprocess.Popen(['spacebar', sys.argv[3]]), sys.exit(0)) for line in iter(p.stdout.readline, '')  if ('ActionInvoked' in line and f'uint32 {nid},' in line) or (time.time() - t0 > 60 and sys.exit(0))]"
+    )
+    env_cmd = ["runuser", "-u", "lindroid", "--", "env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"]
+    subprocess.Popen(env_cmd + ["python3", "-c", notify_py, f"MMS from {phone}", body, phone], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    print("Delivered incoming MMS to spacebar:", msg_id, phone, "atts=", len(att_list), flush=True)
 
-    subprocess.run(["chown", "-R", "lindroid:lindroid", att_root, db_path], check=False)
-    env_cmd = ["runuser", "-u", "lindroid", "--", "env", "XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"]
-    subprocess.run(env_cmd + ["gdbus", "call", "--session", "--dest", "org.kde.spacebar.Daemon", "--object-path", "/Daemon", "--method", "org.freedesktop.DBus.Peer.Ping"], check=False)
-    subprocess.run(env_cmd + ["gdbus", "emit", "--session", "--object-path", "/Daemon", "--signal", "org.kde.spacebar.Daemon.messageAdded", phone, msg_id], check=False)
-    body = clean_text if clean_text else f"{len(attachments or [])} Attachment(s)"
-    subprocess.run(env_cmd + ["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", "Messages", "0", "org.kde.spacebar", f"MMS from {phone}", body, "[]", "{}", "5000"], check=False)
-    print("Delivered incoming MMS to spacebar:", msg_id, phone, "atts=", len(atts_json), flush=True)
+
+def merge_sms_into_recent_mms(sender, text):
+    import sqlite3, json
+    if not text or not str(text).strip():
+        return False
+    digits = "".join(ch for ch in str(sender) if ch.isdigit())
+    last10 = digits[-10:] if len(digits) >= 10 else digits
+    phone = f"+1 {last10[:3]}-{last10[3:6]}-{last10[6:]}" if len(last10) == 10 else str(sender).strip()
+    db_path = "/home/lindroid/.local/share/spacebar/messages.sqlite"
+    subprocess.run(["runuser", "-u", "lindroid", "--", "killall", "-TERM", "spacebar-daemon"], check=False)
+    time.sleep(0.2)
+    con = sqlite3.connect(db_path, timeout=30.0)
+    now_ms = int(time.time() * 1000)
+    row = con.execute(
+        "SELECT id, attachments, smil, time FROM Messages WHERE phoneNumber = ? AND sentByMe = 0 AND attachments IS NOT NULL ORDER BY time DESC LIMIT 1",
+        (phone,)
+    ).fetchone()
+    merged = False
+    if row and (now_ms - int(row[3])) <= 60000:
+        atts = json.loads(row[1])
+        if not any(a.get("mimeType") == "text/plain" for a in atts):
+            atts.append({
+                "fileName": "",
+                "iconName": "text-plain",
+                "mimeType": "text/plain",
+                "name": "text01.txt",
+                "size": len(str(text).encode("utf-8")),
+                "text": str(text)
+            })
+            smil = str(row[2] or "").replace("</par>", '<text src="text01.txt" region="Text" /></par>')
+            con.execute("UPDATE Messages SET attachments = ?, smil = ? WHERE id = ?", (json.dumps(atts), smil, row[0]))
+            con.commit()
+            merged = True
+    con.close()
+    subprocess.Popen(
+        ["runuser", "-u", "lindroid", "--", "env", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus", "/usr/lib/aarch64-linux-gnu/libexec/spacebar-daemon"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    return merged
+
+
+def register_incoming_mms_wap_push(sender: str, pdu_b64: str) -> bytes:
+    raw = base64.b64decode(pdu_b64)
+    key = f"{uuid.uuid4().hex}.mms"
+    _MMS_STORE[key] = raw
+    url = ("http" + "://" + "mms.lindroid/" + key).encode("ascii")
+    hdr = bytearray([0x8C, 0x82])
+    hdr += b"\x98" + uuid.uuid4().hex[:12].encode("ascii") + b"\x00"
+    hdr += b"\x8D\x93"
+    hdr += _enc_from(sender)
+    hdr += b"\x8A\x80"
+    sz = max(1, (len(raw).bit_length() + 7) // 8)
+    hdr += b"\x8E" + bytes([sz]) + len(raw).to_bytes(sz, "big")
+    hdr += b"\x88\x06\x81\x04\x00\x01\x51\x80"
+    hdr += b"\x83" + url + b"\x00"
+    return b"\x01\x06\x03\xBE\xAF\x84" + bytes(hdr)
