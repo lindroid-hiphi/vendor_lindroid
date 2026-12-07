@@ -1,0 +1,37 @@
+# `lindroid-rootfs` Builder Integration Manifest
+
+Complete blueprint of container packages, installed scripts, systemd units, D-Bus/udev/PC/SC rules, and KDE Plasma defaults required by the Android 17 Lindroid hardware & desktop bridges.
+
+## 1. Debian (`arm64`) Packages for `lindroid-rootfs`
+
+- **Core Python & D-Bus:** `python3`, `python3-dbus`, `python3-gi`, `gir1.2-glib-2.0`, `dbus`, `systemd`
+- **Desktop & Display:** `plasma-desktop`, `kwin-wayland`, `sddm`, `kscreen`, `kde-cli-tools`, `qdbus-qt6`, `xwayland`, `x11-xserver-utils`, `libgl4es` (or Turnip/Zink Mesa `>= 25.0`)
+- **Audio & Media:** `pipewire`, `pipewire-pulse`, `wireplumber`, `pulseaudio-utils`
+- **Telephony & Messaging:** `spacebar` (`>= 6.3` / `6.13`), `kpeople-vcard`
+- **PIM Sync (Contacts & Calendar):** `kaddressbook`, `korganizer`, `kdepim-runtime` (`akonadi_ical_resource`, `akonadi_contacts_resource`)
+- **Hardware Bridges:** `bluez`, `gpsd`, `gpsd-clients`, `fprintd`, `libpam-fprintd`, `pcscd`, `libpcsclite-dev`, `libusb-1.0-0`
+
+## 2. Container File Installation Map
+
+### Executables & Libraries
+- `/usr/local/bin/`: `lindroid-alarms`, `lindroid-boot-sync.sh`, `lindroid-bt`, `lindroid-calendar-sync`, `lindroid-cam-sync.sh`, `lindroid-contacts-sync`, `lindroid-display-watch`, `lindroid-fprint`, `lindroid-media`, `lindroid-modem-bridge.py`, `lindroid-mpris.py`, `lindroid-nfc`, `lindroid-notifications`, `lindroid-open`, `lindroid-phone-ui`, `lindroid-power-notify`, `lindroid-power-watch.py`, `lindroid-session-power`, `lindroid-settings`, `lindroid-share`, `lindroid-share-watch`, `lindroid-sleep-watch`, `lindroid-telephony`, `lindroid-torch`, `lindroid-vibrate`, `lindroid-volume`, `lindroid-wake-pa`, `lindroid-wifi`
+- `/usr/local/lib/`: `lindroid_mms_helper.py`
+- `/usr/local/sbin/`: `lindroid-fprintd.py`
+- `/usr/lib/pcsc/drivers/ifd-lindroid.bundle/Contents/Linux/libifd-lindroid.so` + `Info.plist` (`nfc-bridge/pcscd-lindroid.conf`)
+
+### System Configs, D-Bus, udev & PAM
+- `/etc/environment` (`GALLIUM_DRIVER=zink`, `LIBGL_DRI3_DISABLE=1`, `QT_HASH_SEED=0`, `QT_WAYLAND_RECONNECT=1`)
+- `/etc/default/gpsd`, `/etc/sddm.conf.d/autologin.conf`, `/etc/pam.d/sddm-autologin`
+- `/etc/dbus-1/system.d/net.reactivated.Fprint.conf`, `/etc/dbus-1/system.d/lindroid-power-watch.conf`
+- `/etc/udev/rules.d/51-ignore-waydroid-cams.conf`, `/etc/udev/rules.d/50-pcscd-lindroid.rules`
+- `/etc/systemd/system/gpsd.service.d/lindroid.conf`, `/etc/systemd/journald.conf.d/10-console-logs.conf`
+
+### Systemd Units & Enablement
+- **System units (`/etc/systemd/system/`):** `lindroid-boot-sync.service`, `lindroid-camera-bridge@.service`, `lindroid-cgroups-fix.service`, `lindroid-fprintd.service`, `lindroid-gps-pty.service`, `lindroid-modem-bridge.service`, `lindroid-power-watch.service`, `lindroid-poweroff-notify.service`, `lindroid-reboot-notify.service`, `lindroid-sleep-watch.service`
+  - Enable via `systemctl enable ...` (plus `systemctl mask ModemManager.service` so `lindroid-modem-bridge.service` owns `org.freedesktop.ModemManager1`).
+- **User units (`/etc/systemd/user/`):** `lindroid-calendar-sync.service` + `.timer`, `lindroid-contacts-sync.service` + `.timer`, `lindroid-display-watch.service`, `lindroid-mpris.service`, `lindroid-notifications.service`, `lindroid-session-power.service`, `lindroid-share-watch.service`, `lindroid-telephony.service`, `lindroid-volume.service`, `lindroid-wake-pa.service`
+  - Enable via `systemctl --global enable ...`.
+
+### Default User Config (`/home/lindroid/.config/`)
+- `kdeglobals` (`[General]` 14–18 pt fonts, `[WM]` `activeFont`/`inactiveFont` 32 pt), `breezerc` (`ButtonSize=ButtonTiny`), `kwinrc` (`[org.kde.kdecoration3]` `library=org.kde.breeze`, `theme=Breeze`), `kcmfonts`, `kcminputrc`, `plasmashellrc`, `plasma-org.kde.plasma.desktop-appletsrc`, `kwinoutputconfig.json`, `environment.d/90-hidpi-fonts.conf`, `spacebarrc` (`mmsc=http://127.0.0`, `mmsProxy=127.0.0.1`, `mmsPort=19876`, `autoDownload=true`).
+- Shared directories: `/lindroid/shared` (`chmod 1777`), `/lindroid/mms` (`chmod 1777`).

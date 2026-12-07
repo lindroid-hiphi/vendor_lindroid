@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+import hashlib, json, os, pwd, re, socket
+
+SOCK = "/lindroid/telephony_socket"
+
+def target_contacts_dir() -> str:
+    home = os.path.expanduser("~")
+    if os.geteuid() == 0 or home in ("", "/"):
+        for pw in pwd.getpwall():
+            if 1000 <= pw.pw_uid < 60000 and os.path.isdir(pw.pw_dir):
+                home = pw.pw_dir
+                break
+    return os.path.join(home, ".local", "share", "contacts")
+
+def send_cmd(line: str) -> dict:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(10.0)
+        s.connect(SOCK)
+        s.sendall((line.strip() + "\n").encode("utf-8"))
+        buf = b""
+        while not buf.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+    return json.loads(buf.decode("utf-8", errors="replace").strip() or "{}")
+
+def parse_vcf(text: str) -> dict:
+    name, phones, emails = "", [], []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.upper().startswith("FN:"):
+            name = line[3:].replace("\\,", ",").replace("\\;", ";").replace("\\n", "\n")
+        elif line.upper().startswith("TEL"):
+            val = line.split(":", 1)[1].strip() if ":" in line else ""
+            if val:
+                phones.append(val)
+        elif line.upper().startswith("EMAIL"):
+            val = line.split(":", 1)[1].strip() if ":" in line else ""
+            if val:
+                emails.append(val)
+    return {"name": name, "phones": phones, "emails": emails}
+
+def to_vcard(c: dict) -> str:
+    esc = lambda v: v.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", "\\n")
+    phones, emails = c.get("phones") or [], c.get("emails") or []
+    name = c.get("name") or (phones[0] if phones else "Unknown")
+    cid = str(c.get("id") or hashlib.sha1(name.encode()).hexdigest()[:12])
+    fn = esc(name)
+    lines = ["BEGIN:VCARD", "VERSION:3.0", f"UID:lindroid-{cid}", f"FN:{fn}", f"N:;{fn};;;"]
+    for p in dict.fromkeys(phones):
+        lines.append(f"TEL;TYPE=CELL:{esc(p)}")
+    for e in dict.fromkeys(emails):
+        lines.append(f"EMAIL;TYPE=INTERNET:{esc(e)}")
+    lines.append("END:VCARD")
+    return "\r\n".join(lines) + "\r\n"
+
+def main():
+    out_dir = target_contacts_dir()
+    os.makedirs(out_dir, exist_ok=True)
+    state_file = os.path.join(out_dir, ".lindroid_hashes.json")
+    prev_hashes = json.loads(open(state_file).read()) if os.path.exists(state_file) else {}
+
+    # 1. Push local KDE additions or edits -> Android
+    pushed = 0
+    for fn in sorted(os.listdir(out_dir)):
+        if not fn.endswith(".vcf"):
+            continue
+        p = os.path.join(out_dir, fn)
+        raw = open(p, "r", encoding="utf-8", errors="replace").read()
+        h = hashlib.sha1(raw.encode("utf-8")).hexdigest()
+        is_new_local = not fn.startswith("lindroid-")
+        is_edited = fn.startswith("lindroid-") and prev_hashes.get(fn) and prev_hashes.get(fn) != h
+        if is_new_local or is_edited:
+            parsed = parse_vcf(raw)
+            if parsed["name"] or parsed["phones"] or parsed["emails"]:
+                if not is_new_local:
+                    parsed["id"] = fn[len("lindroid-"):-4]
+                res = send_cmd("UPSERT_CONTACT " + json.dumps(parsed))
+                if res.get("ok") and is_new_local:
+                    os.remove(p)
+                if res.get("ok"):
+                    pushed += 1
+
+    # 2. Pull Android -> KDE
+    items = send_cmd("GET_CONTACTS").get("items", [])
+    new_hashes, wanted = {}, set()
+    for c in items:
+        name = c.get("name") or "Unknown"
+        cid = str(c.get("id") or hashlib.sha1(name.encode()).hexdigest()[:12])
+        fname = f"lindroid-{cid}.vcf"
+        wanted.add(fname)
+        content = to_vcard(c)
+        path = os.path.join(out_dir, fname)
+        if not os.path.exists(path) or open(path, "r", encoding="utf-8").read() != content:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+        new_hashes[fname] = hashlib.sha1(content.encode("utf-8")).hexdigest()
+    for existing in os.listdir(out_dir):
+        if existing.startswith("lindroid-") and existing.endswith(".vcf") and existing not in wanted:
+            os.remove(os.path.join(out_dir, existing))
+    with open(state_file, "w", encoding="utf-8") as f:
+        json.dump(new_hashes, f)
+    print(f"Two-way contacts sync: pushed={pushed}, pulled={len(items)} -> {out_dir}")
+
+if __name__ == "__main__":
+    main()

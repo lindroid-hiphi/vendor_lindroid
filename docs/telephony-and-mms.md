@@ -1,0 +1,15 @@
+# Telephony, SMS & MMS Bridge (`telephony_socket`)
+
+Bridges Android `TelecomManager`, `TelephonyManager`, `SmsManager`, and `WAP_PUSH_RECEIVED_ACTION` to Linux via `/lindroid/telephony_socket` (`TelephonySocketServer` + `MmsPduProvider`) and exposes a full `org.freedesktop.ModemManager1` D-Bus service (`lindroid-modem-bridge.py` + `lindroid_mms_helper.py`) for KDE Spacebar.
+
+## Components
+- **Android (`TelephonySocketServer.java`, `MmsPduProvider.java`):**
+  - Voice calls: `DIAL`, `ANSWER`, `HANGUP`, `DTMF`, `CALL_AUDIO` (`SPEAKER`/`EARPIECE`/`MUTE`), call-screener state events.
+  - SMS: `SEND_SMS`, `SMS_RECEIVED` broadcast forwarding.
+  - Outgoing MMS: `MMS_PDU` receives raw `m-send-req` PDU from container loopback HTTP POST (`127.0.0.1:19876/send`), writes to `MmsPduProvider` (`content://org.lindroid.ui.mmsprovider/...`), and calls `SmsManager.sendMultimediaMessage()`.
+  - Incoming MMS: Listens to `WAP_PUSH_RECEIVED_ACTION` (`application/vnd.wap.mms-message`) in background, extracts `X-Mms-Content-Location` + Verizon `0x98` `Transaction-ID` (`?message-id=<tid>`), downloads full `m-retrieve-conf` PDU via `SmsManager.downloadMultimediaMessage()`, and emits `MMS_RECEIVED` with `pduBase64`.
+- **Container (`lindroid-modem-bridge.py`, `lindroid_mms_helper.py`, `lindroid-telephony`, `lindroid-phone-ui`):**
+  - Implements `org.freedesktop.ModemManager1` (`Modem`, `Modem3gpp`, `Modem.Messaging`, `Modem.Voice`, `Sim`, `Bearer`, `Sms`, `Call`).
+  - `Bearer` exposes `Interface="lo"`, `Connected=True`, `Ip4Config={"address": "127.0.0.1", "dns1": "127.0.0.1"}` and re-announces `InterfacesAdded` + `Modem.StateChanged(10, 11, 0)` + `Modem3gpp.PropertiesChanged({"OperatorCode"})` on `GetManagedObjects()` so Spacebar's `ModemController` always binds `m_bearer`, `ifaceName="lo"`, `m_dataConnected=true`, and `PhoneNumber::setCountryCode()`.
+  - Strips leading `+` from `OwnNumbers` to work around Spacebar `6.13`'s `QStringList::startsWith("+")` bug (`ModemController::ownNumber()`), preventing incoming MMS from splitting into `target~ownNumber` threads.
+  - Runs local HTTP server (`0.0.0.0:80` and `0.0.0.0:19876`) with `spacebarrc` configured (`mmsc=http://127.0.0`, `mmsProxy=127.0.0.1`, `mmsPort=19876`, `autoDownload=true`).

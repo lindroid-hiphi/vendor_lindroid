@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+import datetime, json, socket, sys
+
+SOCK = "/lindroid/telephony_socket"
+
+def send_cmd(line: str) -> dict:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(5.0)
+        s.connect(SOCK)
+        s.sendall((line.strip() + "\n").encode("utf-8"))
+        buf = b""
+        while not buf.endswith(b"\n"):
+            chunk = s.recv(16384)
+            if not chunk:
+                break
+            buf += chunk
+    return json.loads(buf.decode("utf-8", errors="replace").strip() or "{}")
+
+if len(sys.argv) >= 2 and sys.argv[1] == "set":
+    if len(sys.argv) < 3 or ":" not in sys.argv[2]:
+        print("Usage: lindroid-alarms set HH:MM [label]", file=sys.stderr)
+        sys.exit(1)
+    hh, mm = map(int, sys.argv[2].split(":", 1))
+    label = " ".join(sys.argv[3:]) if len(sys.argv) > 3 else ""
+    res = send_cmd("SET_ALARM " + json.dumps({"hour": hh, "minutes": mm, "label": label}))
+    print(json.dumps(res))
+    sys.exit(0 if res.get("ok") else 1)
+
+res = send_cmd("GET_ALARMS")
+nxt = int(res.get("next_trigger_ms", 0))
+if nxt > 0:
+    dt = datetime.datetime.fromtimestamp(nxt / 1000.0).astimezone()
+    res["next_trigger_local"] = dt.strftime("%Y-%m-%d %H:%M:%S %Z")
+print(json.dumps(res, indent=2))
