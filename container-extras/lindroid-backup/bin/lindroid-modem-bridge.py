@@ -521,6 +521,9 @@ class LindroidModem(dbus.service.Object):
             print("MM CreateSms signal err:", e, flush=True)
         return spath
 
+    @dbus.service.signal(IFACE_MODEM, signature="iiu")
+    def StateChanged(self, old, new, reason): pass
+
     @dbus.service.method(IFACE_MODEM, out_signature="ao")
     def ListBearers(self):
         return dbus.Array([dbus.ObjectPath(BEARER_PATH)], signature="o")
@@ -645,6 +648,8 @@ def reannounce_bearer():
         om.InterfacesAdded(dbus.ObjectPath(BEARER_PATH), om.bearer.all_interfaces())
         om.bearer.PropertiesChanged(IFACE_BEARER, {"Connected": dbus.Boolean(True), "Interface": dbus.String("lo")}, dbus.Array([], signature="s"))
         om.modem.PropertiesChanged(IFACE_MODEM, {"State": dbus.Int32(11)}, dbus.Array([], signature="s"))
+        om.modem.StateChanged(dbus.Int32(10), dbus.Int32(11), dbus.UInt32(0))
+        om.modem.PropertiesChanged(IFACE_3GPP, {"OperatorCode": om.modem.tgpp_props["OperatorCode"]}, dbus.Array([], signature="s"))
     except Exception as e:
         print("reannounce_bearer err:", e, flush=True)
     return False
