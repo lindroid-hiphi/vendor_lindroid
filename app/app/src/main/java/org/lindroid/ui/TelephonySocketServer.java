@@ -56,6 +56,7 @@ public class TelephonySocketServer {
                 if (sender.isEmpty() && m.getOriginatingAddress() != null) sender = m.getOriginatingAddress();
                 if (m.getMessageBody() != null) body.append(m.getMessageBody());
             }
+            if (body.toString().trim().isEmpty()) return;
             broadcastEvent("SMS_RECEIVED", Arrays.asList("sender", sender, "name", lookupContact(sender), "body", body.toString()));
         }
     };
@@ -71,14 +72,48 @@ public class TelephonySocketServer {
         this.audio = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
         new File("/data/lindroid/mnt/mms").mkdirs();
         lastMmsId = queryLatestMmsId();
+        try (Cursor c = ctx.getContentResolver().query(Uri.parse("content://mms/inbox"), new String[]{"_id"}, null, null, null)) {
+            while (c != null && c.moveToNext()) exportedMediaMmsIds.add(c.getLong(0));
+        } catch (Exception ignored) {}
         if (telephony != null) telephony.listen(phoneListener, PhoneStateListener.LISTEN_CALL_STATE);
         ctx.registerReceiver(smsReceiver, new IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION), Context.RECEIVER_EXPORTED);
         ctx.getContentResolver().registerContentObserver(Uri.parse("content://mms-sms/"), true, mmsObserver);
+        ctx.getContentResolver().registerContentObserver(Uri.parse("content://mms/"), true, mmsObserver);
+        try {
+            IntentFilter wapFilter = new IntentFilter(Telephony.Sms.Intents.WAP_PUSH_RECEIVED_ACTION);
+            wapFilter.addDataType("application/vnd.wap.mms-message");
+            ctx.registerReceiver(new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent intent) {
+                    byte[] pdu = intent.getByteArrayExtra("data");
+                    exec.execute(() -> {
+                        handleWapPushMms(pdu);
+                        checkNewMms();
+                    });
+                }
+            }, wapFilter, Context.RECEIVER_EXPORTED);
+            ctx.registerReceiver(new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent intent) {
+                    String path = intent.getStringExtra("pdu_path");
+                    String fallbackSender = intent.getStringExtra("sender");
+                    if (path != null) exec.execute(() -> parseAndEmitDownloadedMmsPdu(new File(path), fallbackSender));
+                }
+            }, new IntentFilter("org.lindroid.ui.MMS_DOWNLOADED"), Context.RECEIVER_NOT_EXPORTED);
+        } catch (Exception ignored) {}
+        try {
+            Runtime.getRuntime().exec(new String[]{"sh", "-c",
+                "dumpsys deviceidle whitelist +com.android.messaging; " +
+                "cmd appops set com.android.messaging RECEIVE_WAP_PUSH allow; " +
+                "cmd appops set com.android.messaging RECEIVE_MMS allow; " +
+                "cmd appops set com.android.messaging RUN_IN_BACKGROUND allow; " +
+                "cmd appops set com.android.messaging RUN_ANY_IN_BACKGROUND allow; " +
+                "cmd appops set com.android.messaging START_FOREGROUND allow; " +
+                "am set-standby-bucket com.android.messaging active"});
+        } catch (Exception ignored) {}
         try { if (!exec.isShutdown()) exec.execute(this::listenLoop); } catch (java.util.concurrent.RejectedExecutionException ignored) {}
     }
 
     private void handleDialerSuppression(int state) {
-        if (state == TelephonyManager.CALL_STATE_RINGING && suppressDialer && ContainerManager.isAtLeastOneRunning() != null) {
+        if (state == TelephonyManager.CALL_STATE_RINGING && suppressDialer && DisplayActivity.isForeground) {
             if (audio != null && savedRingerMode < 0) {
                 savedRingerMode = audio.getRingerMode();
                 try { audio.setRingerMode(AudioManager.RINGER_MODE_SILENT); } catch (Exception ignored) {}
@@ -148,32 +183,93 @@ public class TelephonySocketServer {
         } catch (Exception ignored) {} finally { clients.remove(c); try { c.close(); } catch (IOException ignored) {} }
     }
 
+    private String[] queryActiveMmsApn() {
+        String mmsc = "", proxy = "", port = "80";
+        try (Cursor c = ctx.getContentResolver().query(
+                Uri.parse("content://telephony/carriers"),
+                new String[]{"mmsc", "mmsproxy", "mmsport", "type"},
+                "current=1", null, null)) {
+            while (c != null && c.moveToNext()) {
+                String type = c.getString(3);
+                String u = c.getString(0);
+                if (u != null && !u.isEmpty() && (type == null || type.contains("mms") || type.contains("*"))) {
+                    mmsc = u;
+                    proxy = c.getString(1) != null ? c.getString(1) : "";
+                    String pt = c.getString(2);
+                    port = (pt != null && !pt.isEmpty()) ? pt : "80";
+                    if (type != null && type.contains("mms")) break;
+                }
+            }
+        } catch (Exception e) { Log.w(TAG, "queryActiveMmsApn failed", e); }
+        return new String[]{mmsc, proxy, port};
+    }
+
     private String processCommand(String cmd) {
         try {
             if ("STATUS".equalsIgnoreCase(cmd)) {
-                String op = telephony != null ? telephony.getNetworkOperatorName() : "";
+                String op = telephony != null && telephony.getNetworkOperatorName() != null ? telephony.getNetworkOperatorName() : "";
+                String opCode = telephony != null && telephony.getNetworkOperator() != null ? telephony.getNetworkOperator() : "";
+                String simOp = telephony != null && telephony.getSimOperatorName() != null ? telephony.getSimOperatorName() : op;
+                String simCode = telephony != null && telephony.getSimOperator() != null ? telephony.getSimOperator() : opCode;
+                String ownNum = "";
+                try { if (telephony != null && telephony.getLine1Number() != null) ownNum = telephony.getLine1Number(); } catch (Exception ignored) {}
+                int simState = telephony != null ? telephony.getSimState() : TelephonyManager.SIM_STATE_UNKNOWN;
                 return new JSONObject().put("event", "STATUS").put("state", lastCallState)
-                        .put("number", lastCallNumber).put("operator", op).put("suppressDialer", suppressDialer).toString();
+                        .put("number", lastCallNumber).put("operator", op).put("operatorCode", opCode)
+                        .put("simOperator", simOp).put("simOperatorCode", simCode)
+                        .put("ownNumber", ownNum).put("simReady", simState == TelephonyManager.SIM_STATE_READY)
+                        .put("mmsc", queryActiveMmsApn()[0]).put("mmsProxy", queryActiveMmsApn()[1])
+                        .put("mmsPort", queryActiveMmsApn()[2])
+                        .put("suppressDialer", suppressDialer).toString();
             } else if (cmd.regionMatches(true, 0, "SUPPRESS_DIALER ", 0, 16)) {
                 suppressDialer = !"0".equals(cmd.substring(16).trim());
                 return new JSONObject().put("event", "SUPPRESS_DIALER").put("enabled", suppressDialer).toString();
             } else if (cmd.regionMatches(true, 0, "DIAL ", 0, 5) && telecom != null) {
                 telecom.placeCall(Uri.fromParts("tel", cmd.substring(5).trim(), null), new Bundle());
+                if (suppressDialer && DisplayActivity.isForeground) {
+                    new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                        Intent i = new Intent(ctx, DisplayActivity.class);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        try { ctx.startActivity(i); } catch (Exception ignored) {}
+                    }, 450);
+                }
                 return new JSONObject().put("ok", true).toString();
             } else if ("ANSWER".equalsIgnoreCase(cmd) && telecom != null) {
                 telecom.acceptRingingCall();
                 return new JSONObject().put("ok", true).toString();
-            } else if (("HANGUP".equalsIgnoreCase(cmd) || "REJECT".equalsIgnoreCase(cmd)) && telecom != null) {
-                telecom.endCall();
+            } else if ("HANGUP".equalsIgnoreCase(cmd) || "REJECT".equalsIgnoreCase(cmd)) {
+                boolean ended = false;
+                if (telecom != null) {
+                    try { ended = telecom.endCall(); } catch (Exception ignored) {}
+                }
+                if (!ended) {
+                    try { Runtime.getRuntime().exec(new String[]{"input", "keyevent", "6"}); } catch (Exception ignored) {}
+                }
                 return new JSONObject().put("ok", true).toString();
             } else if (cmd.regionMatches(true, 0, "SMS ", 0, 4)) {
                 String rest = cmd.substring(4).trim();
                 int sp = rest.indexOf(' ');
                 if (sp > 0) {
                     SmsManager sm = ctx.getSystemService(SmsManager.class);
+                    if (sm == null) sm = SmsManager.getDefault();
                     sm.sendMultipartTextMessage(rest.substring(0, sp).trim(), null, sm.divideMessage(rest.substring(sp + 1)), null, null);
                     return new JSONObject().put("ok", true).toString();
                 }
+            } else if (cmd.regionMatches(true, 0, "MMS_PDU ", 0, 8)) {
+                byte[] pdu = android.util.Base64.decode(cmd.substring(8).trim(), android.util.Base64.DEFAULT);
+                new File("/data/lindroid/mnt/mms").mkdirs();
+                File pduFile = new File("/data/lindroid/mnt/mms/outgoing_" + System.currentTimeMillis() + ".pdu");
+                try (FileOutputStream fos = new FileOutputStream(pduFile)) { fos.write(pdu); }
+                Uri contentUri = Uri.parse("content://org.lindroid.ui.mmsprovider/" + pduFile.getName());
+                android.app.PendingIntent sentPi = android.app.PendingIntent.getBroadcast(
+                        ctx, (int) (System.currentTimeMillis() & 0xffff),
+                        new Intent("org.lindroid.ui.MMS_SENT"),
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+                SmsManager sm = ctx.getSystemService(SmsManager.class);
+                if (sm == null) sm = SmsManager.getDefault();
+                Log.i(TAG, "Sending MMS PDU len=" + pdu.length + " uri=" + contentUri);
+                sm.sendMultimediaMessage(ctx, contentUri, null, null, sentPi);
+                return new JSONObject().put("ok", true).toString();
             } else if (cmd.regionMatches(true, 0, "GET_CALLS", 0, 9)) return queryCallLog(25);
             else if (cmd.regionMatches(true, 0, "GET_SMS", 0, 7)) return querySmsLog(25);
             else if (cmd.regionMatches(true, 0, "GET_CONTACTS", 0, 12)) return queryContacts();
@@ -194,7 +290,7 @@ public class TelephonySocketServer {
                 return new JSONObject().put("ok", true).put("speaker", spk).toString();
             } else if (cmd.regionMatches(true, 0, "GET_ALARMS", 0, 10)) return queryAlarms();
             else if (cmd.regionMatches(true, 0, "SET_ALARM ", 0, 10)) return setAlarm(cmd.substring(10).trim());
-        } catch (Exception e) { return "{\"ok\":false}"; }
+        } catch (Exception e) { Log.e(TAG, "Command failed", e); return "{\"ok\":false,\"error\":\"" + String.valueOf(e).replace("\"", "'") + "\"}"; }
         return "{\"ok\":false}";
     }
 
@@ -425,31 +521,167 @@ public class TelephonySocketServer {
         return 0;
     }
 
-    private void checkNewMms() {
-        long latest = queryLatestMmsId();
-        if (latest <= lastMmsId) return;
-        lastMmsId = latest;
+    private final java.util.Set<Long> exportedMediaMmsIds = new java.util.HashSet<>();
+
+
+    private final java.util.Set<String> seenContentLocations = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
+    private String parseMmsFrom(byte[] data, int limit) {
+        for (int i = 0; i < Math.min(data.length, limit) - 4; i++) {
+            if ((data[i] & 0xFF) == 0x89) {
+                int vlen = data[i + 1] & 0xFF;
+                if (vlen > 2 && i + 2 + vlen <= data.length && (data[i + 2] & 0xFF) == 0x80) {
+                    int end = i + 3;
+                    while (end < i + 2 + vlen && data[end] != 0) end++;
+                    String raw = new String(data, i + 3, end - (i + 3), StandardCharsets.ISO_8859_1);
+                    int slash = raw.indexOf('/');
+                    return slash > 0 ? raw.substring(0, slash) : raw;
+                }
+            }
+        }
+        return "";
+    }
+
+    private void handleWapPushMms(byte[] pdu) {
+        if (pdu == null || pdu.length < 8) return;
         try {
-            StringBuilder text = new StringBuilder();
-            JSONArray files = new JSONArray();
-            try (Cursor p = ctx.getContentResolver().query(Uri.parse("content://mms/part"),
-                    new String[]{"_id", "ct", "text"}, "mid=" + latest, null, null)) {
-                while (p != null && p.moveToNext()) {
-                    long pid = p.getLong(0);
-                    String ct = p.getString(1);
-                    if ("text/plain".equals(ct) && p.getString(2) != null) text.append(p.getString(2));
-                    else if (ct != null && !ct.contains("smil")) {
-                        String ext = ct.contains("/") ? ct.substring(ct.indexOf('/') + 1) : "bin";
-                        File out = new File("/data/lindroid/mnt/mms/" + latest + "_" + pid + "." + ext);
-                        try (InputStream is = ctx.getContentResolver().openInputStream(Uri.parse("content://mms/part/" + pid));
-                             FileOutputStream fos = new FileOutputStream(out)) {
-                            byte[] buf = new byte[BUF_LEN]; int n;
-                            while (is != null && (n = is.read(buf)) > 0) fos.write(buf, 0, n);
-                            files.put("/lindroid/mms/" + out.getName());
-                        } catch (Exception ignored) {}
+            String loc = null;
+            try {
+                Class<?> parserCls = Class.forName("com.google.android.mms.pdu.PduParser");
+                Object parser = parserCls.getConstructor(byte[].class, boolean.class).newInstance(pdu, false);
+                Object genPdu = parserCls.getMethod("parse").invoke(parser);
+                if (genPdu != null) {
+                    byte[] cl = (byte[]) genPdu.getClass().getMethod("getContentLocation").invoke(genPdu);
+                    if (cl != null && cl.length > 0) loc = new String(cl, StandardCharsets.ISO_8859_1).trim();
+                }
+            } catch (Throwable ignored) {}
+            if (loc == null || loc.isEmpty()) {
+                for (int i = 0; i < pdu.length - 8; i++) {
+                    if ((pdu[i] & 0xFF) == 0x83) {
+                        int start = i + 1;
+                        while (start < pdu.length && (pdu[start] & 0xFF) < 0x20) start++;
+                        int end = start;
+                        while (end < pdu.length && pdu[end] != 0) end++;
+                        String cand = new String(pdu, start, end - start, StandardCharsets.ISO_8859_1);
+                        if (cand.endsWith("=") && end + 1 < pdu.length) {
+                            int end2 = end + 1;
+                            while (end2 < pdu.length && (pdu[end2] & 0xFF) >= 0x21 && (pdu[end2] & 0xFF) <= 0x7E) end2++;
+                            if (end2 > end + 1) cand += new String(pdu, end + 1, end2 - (end + 1), StandardCharsets.ISO_8859_1);
+                        }
+                        if (cand.startsWith("http://") || cand.startsWith("https://")) { loc = cand; break; }
                     }
                 }
             }
+            if (loc == null || !seenContentLocations.add(loc)) return;
+            new File("/data/lindroid/mnt/mms").mkdirs();
+            File outPdu = new File("/data/lindroid/mnt/mms/incoming_" + System.currentTimeMillis() + ".pdu");
+            Uri contentUri = Uri.parse("content://org.lindroid.ui.mmsprovider/" + outPdu.getName());
+            Intent cbIntent = new Intent("org.lindroid.ui.MMS_DOWNLOADED").setPackage(ctx.getPackageName())
+                    .putExtra("pdu_path", outPdu.getAbsolutePath()).putExtra("sender", parseMmsFrom(pdu, pdu.length));
+            android.app.PendingIntent dlPi = android.app.PendingIntent.getBroadcast(
+                    ctx, (int) (System.currentTimeMillis() & 0xffff), cbIntent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_MUTABLE);
+            SmsManager sm = ctx.getSystemService(SmsManager.class);
+            if (sm == null) sm = SmsManager.getDefault();
+            android.os.Bundle cfg = null;
+            try { cfg = sm.getCarrierConfigValues(); } catch (Throwable ignored) {}
+            if (loc.endsWith("message-id=")) {
+                for (int i = 0; i < pdu.length - 4; i++) {
+                    if ((pdu[i] & 0xFF) == 0x98) {
+                        int end = i + 1;
+                        while (end < pdu.length && pdu[end] != 0) end++;
+                        String tid = new String(pdu, i + 1, end - (i + 1), StandardCharsets.ISO_8859_1).trim();
+                        if (!tid.isEmpty() && (cfg == null || !cfg.getBoolean("appendTransactionId", false))) {
+                            loc = loc + tid;
+                        }
+                        break;
+                    }
+                }
+            }
+            Log.i(TAG, "Downloading incoming MMS from " + loc + " -> " + outPdu.getName());
+            sm.downloadMultimediaMessage(ctx, loc, contentUri, cfg, dlPi);
+        } catch (Exception e) { Log.w(TAG, "handleWapPushMms err", e); }
+    }
+
+    private void parseAndEmitDownloadedMmsPdu(File pduFile, String fallbackSender) {
+        try {
+            if (!pduFile.exists() || pduFile.length() < 16) return;
+            byte[] data = java.nio.file.Files.readAllBytes(pduFile.toPath());
+            String parsed = parseMmsFrom(data, 512);
+            String sender = !parsed.isEmpty() ? parsed : (fallbackSender != null ? fallbackSender : "");
+            JSONArray files = new JSONArray();
+            int idx = 0;
+            for (int i = 0; i < data.length - 4; i++) {
+                if ((data[i] & 0xFF) == 0xFF && (data[i + 1] & 0xFF) == 0xD8 && (data[i + 2] & 0xFF) == 0xFF) {
+                    int end = -1;
+                    for (int j = i + 3; j < data.length - 1; j++) {
+                        if ((data[j] & 0xFF) == 0xFF && (data[j + 1] & 0xFF) == 0xD9) { end = j + 2; break; }
+                    }
+                    if (end > i + 64) {
+                        File imgOut = new File("/data/lindroid/mnt/mms/dl_" + System.currentTimeMillis() + "_" + (idx++) + ".jpg");
+                        try (FileOutputStream fos = new FileOutputStream(imgOut)) { fos.write(data, i, end - i); }
+                        imgOut.setReadable(true, false);
+                        files.put("/lindroid/mms/" + imgOut.getName());
+                        i = end - 1;
+                    }
+                }
+            }
+            if (files.length() == 0) return;
+            JSONObject o = new JSONObject().put("event", "MMS_RECEIVED").put("id", System.currentTimeMillis())
+                    .put("sender", sender).put("name", lookupContact(sender))
+                    .put("date", System.currentTimeMillis()).put("text", "").put("attachments", files);
+            byte[] msg = (o.toString() + (char) 10).getBytes(StandardCharsets.UTF_8);
+            for (LocalSocket c : clients) {
+                try { OutputStream os = c.getOutputStream(); os.write(msg); os.flush(); } catch (Exception ignored) {}
+            }
+            Log.i(TAG, "Emitted background downloaded MMS sender=" + sender + " files=" + files.length());
+            pduFile.delete();
+        } catch (Exception e) { Log.w(TAG, "parseAndEmitDownloadedMmsPdu err", e); }
+    }
+
+    private synchronized void checkNewMms() {
+        java.util.List<Long> pendingIds = new java.util.ArrayList<>();
+        try (Cursor c = ctx.getContentResolver().query(Uri.parse("content://mms/inbox"), new String[]{"_id"}, null, null, "_id ASC")) {
+            while (c != null && c.moveToNext()) {
+                long id = c.getLong(0);
+                if (!exportedMediaMmsIds.contains(id)) pendingIds.add(id);
+            }
+        } catch (Exception ignored) {}
+        for (long latest : pendingIds) {
+        try {
+            StringBuilder text = new StringBuilder();
+            JSONArray files = new JSONArray();
+            for (int attempt = 0; attempt < 40; attempt++) {
+                if (attempt > 0) Thread.sleep(500);
+                text.setLength(0);
+                files = new JSONArray();
+                try (Cursor p = ctx.getContentResolver().query(Uri.parse("content://mms/part"),
+                        new String[]{"_id", "ct", "text"}, "mid=" + latest, null, null)) {
+                    while (p != null && p.moveToNext()) {
+                        long pid = p.getLong(0);
+                        String ct = p.getString(1);
+                        if ("text/plain".equals(ct) && p.getString(2) != null) text.append(p.getString(2));
+                        else if (ct != null && !ct.contains("smil")) {
+                            String ext = ct.contains("/") ? ct.substring(ct.indexOf('/') + 1) : "bin";
+                            File out = new File("/data/lindroid/mnt/mms/" + latest + "_" + pid + "." + ext);
+                            try (InputStream is = ctx.getContentResolver().openInputStream(Uri.parse("content://mms/part/" + pid));
+                                 FileOutputStream fos = new FileOutputStream(out)) {
+                                byte[] buf = new byte[BUF_LEN]; int n;
+                                while (is != null && (n = is.read(buf)) > 0) fos.write(buf, 0, n);
+                            } catch (Exception ignored) {}
+                            if (out.exists() && out.length() > 0) {
+                                out.setReadable(true, false);
+                                files.put("/lindroid/mms/" + out.getName());
+                            }
+                        }
+                    }
+                }
+                if (files.length() > 0) break;
+            }
+            if (text.length() == 0 && files.length() == 0) continue;
+            if (files.length() == 0 && latest <= lastMmsId) continue;
+            lastMmsId = Math.max(lastMmsId, latest);
+            if (files.length() > 0) exportedMediaMmsIds.add(latest);
             String mmsSender = queryMmsSender(latest);
             JSONObject o = new JSONObject().put("event", "MMS_RECEIVED").put("id", latest)
                     .put("sender", mmsSender).put("name", lookupContact(mmsSender))
@@ -460,6 +692,7 @@ public class TelephonySocketServer {
                 try { OutputStream os = c.getOutputStream(); os.write(msg); os.flush(); } catch (Exception ignored) {}
             }
         } catch (Exception ignored) {}
+        }
     }
 
     private void playDtmfChar(char ch) {

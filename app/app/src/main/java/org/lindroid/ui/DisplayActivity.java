@@ -63,6 +63,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     private static final String TAG = "DisplayActivity";
     private static Handler mHandler;
     private static volatile DisplayActivity activeInstance;
+    public static volatile boolean isForeground = false;
     private String mContainerName;
     private int mDisplayID = 0;
     private int mPreviousWidth = 0;
@@ -358,6 +359,13 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             applyImmersiveSystemBars();
             HardwareService svc = HardwareService.getInstance();
             if (svc != null) svc.notifyAppForegrounded();
+        } else if (isForeground && mDisplayID == 0 && !isFinishing() && !mPowerTransitionInProgress && mHandler != null) {
+            mHandler.postDelayed(() -> {
+                if (isForeground && !isFinishing()) {
+                    try { sendBroadcast(new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)); } catch (Exception ignored) {}
+                    bringActiveTaskToFront(this);
+                }
+            }, 150);
         }
     }
 
@@ -658,6 +666,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         mDpmsHandler.removeCallbacks(mDpmsOffRunnable);
         nativeSetAppForeground(mDisplayID, true);
         if (mDisplayID == 0) {
+            isForeground = true;
             NfcSocketServer.bindReaderMode(this, true);
             try {
                 mSavedHeadsUp = android.provider.Settings.Global.getInt(getContentResolver(), "heads_up_notifications_enabled", 1);
@@ -670,6 +679,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
     @Override
     protected void onPause() {
         if (mDisplayID == 0) {
+            isForeground = false;
             NfcSocketServer.bindReaderMode(this, false);
             if (mSavedHeadsUp >= 0) {
                 try { android.provider.Settings.Global.putInt(getContentResolver(), "heads_up_notifications_enabled", mSavedHeadsUp); } catch (Exception ignored) {}
