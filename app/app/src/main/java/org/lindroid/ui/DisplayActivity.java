@@ -359,13 +359,6 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
             applyImmersiveSystemBars();
             HardwareService svc = HardwareService.getInstance();
             if (svc != null) svc.notifyAppForegrounded();
-        } else if (isForeground && mDisplayID == 0 && !isFinishing() && !mPowerTransitionInProgress && mHandler != null) {
-            mHandler.postDelayed(() -> {
-                if (isForeground && !isFinishing()) {
-                    try { sendBroadcast(new Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)); } catch (Exception ignored) {}
-                    bringActiveTaskToFront(this);
-                }
-            }, 150);
         }
     }
 
