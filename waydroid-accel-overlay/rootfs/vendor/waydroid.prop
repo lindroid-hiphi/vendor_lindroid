@@ -1,5 +1,0 @@
-adbd is already running as root
-ro.hardware.vulkan=freedreno
-ro.hardware.egl=angle
-ro.hardware.gralloc=default
-ro.sf.lcd_density=420
