@@ -143,8 +143,9 @@ ColorSchemeHash=3b0b7b7f6fa70c9f360b5a78837836d8971524f3
 font=Noto Sans,18,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 desktopFont=Noto Sans,18,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 menuFont=Noto Sans,18,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-toolBarFont=Noto Sans,9,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
-smallestReadableFont=Noto Sans,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=Noto Sans,14,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=Noto Sans,14,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+fixed=Noto Sans Mono,14,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 
 [KFileDialog Settings]
 Allow Expansion=false
