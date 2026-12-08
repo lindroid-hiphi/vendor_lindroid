@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+import os, socket, subprocess, sys
+
+CFG_FILE = os.path.expanduser("~/.config/lindroid/telephony-mode")
+USER_APPS = os.path.expanduser("~/.local/share/applications")
+APP_DESKTOP = os.path.join(USER_APPS, "lindroid-telephony-mode.desktop")
+DESKTOP_ITEM = os.path.expanduser("~/Desktop/lindroid-telephony-mode.desktop")
+SOCK = "/lindroid/telephony_socket"
+
+def get_mode():
+    if os.path.exists(CFG_FILE):
+        v = open(CFG_FILE).read().strip().lower()
+        if v in ("kde", "android"):
+            return v
+    return "kde"
+
+def update_desktop(mode):
+    os.makedirs(USER_APPS, exist_ok=True)
+    app_content = """[Desktop Entry]
+Type=Application
+Name=Toggle Telephony (KDE / Android)
+Comment=Switch telephony handler between KDE and Android
+Exec=/usr/local/bin/lindroid-telephony-mode toggle
+Icon=lindroid-tel-toggle
+Terminal=false
+Categories=Settings;Telephony;Utility;
+"""
+    if not os.path.exists(APP_DESKTOP) or open(APP_DESKTOP).read() != app_content:
+        with open(APP_DESKTOP, "w") as df:
+            df.write(app_content)
+
+    if os.path.lexists(DESKTOP_ITEM):
+        name = "Telephony: KDE" if mode == "kde" else "Telephony: Android"
+        icon = "lindroid-tel-kde" if mode == "kde" else "lindroid-tel-android"
+        desk_content = f"""[Desktop Entry]
+Type=Application
+Name={name}
+Comment=Active telephony handler: {mode.upper()} (click to switch)
+Exec=/usr/local/bin/lindroid-telephony-mode toggle
+Icon={icon}
+Terminal=false
+Categories=Settings;Telephony;Utility;
+"""
+        if os.path.islink(DESKTOP_ITEM):
+            os.unlink(DESKTOP_ITEM)
+        if not os.path.exists(DESKTOP_ITEM) or open(DESKTOP_ITEM).read() != desk_content:
+            with open(DESKTOP_ITEM, "w") as df:
+                df.write(desk_content)
+        os.chmod(DESKTOP_ITEM, 0o755)
+
+def apply_mode(mode, cur_mode, notify_android=True):
+    if mode != cur_mode:
+        os.makedirs(os.path.dirname(CFG_FILE), exist_ok=True)
+        with open(CFG_FILE, "w") as f:
+            f.write(mode + "\n")
+    update_desktop(mode)
+    if notify_android:
+        flag = "1" if mode == "kde" else "0"
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.settimeout(2.0)
+                s.connect(SOCK)
+                s.sendall(f"SUPPRESS_DIALER {flag}\n".encode())
+        except Exception:
+            pass
+    svc_cmd = "start" if mode == "kde" else "stop"
+    subprocess.run(["sudo", "-n", "systemctl", svc_cmd, "lindroid-modem-bridge.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+args = [a.strip().lower() for a in sys.argv[1:]]
+from_android = "--from-android" in args
+args = [a for a in args if a != "--from-android"]
+arg = args[0] if args else "toggle"
+cur = get_mode()
+
+if arg == "status":
+    print(cur)
+    sys.exit(0)
+elif arg == "sync-desktop":
+    update_desktop(cur)
+    sys.exit(0)
+elif arg == "toggle":
+    new_mode = "android" if cur == "kde" else "kde"
+elif arg in ("kde", "android"):
+    new_mode = arg
+else:
+    print("Usage: lindroid-telephony-mode [kde|android|toggle|status] [--from-android]", file=sys.stderr)
+    sys.exit(1)
+
+if from_android and new_mode == cur:
+    sys.exit(0)
+
+apply_mode(new_mode, cur, notify_android=(not from_android))
+if arg == "toggle" or new_mode != cur:
+    msg = "KDE Modem Active (Android Dialer Suppressed)" if new_mode == "kde" else "Android Native Dialer Active (Modem Shim Stopped)"
+    try:
+        subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify", "Telephony", "94821", "lindroid-tel-kde" if new_mode == "kde" else "lindroid-tel-android", f"Mode: {new_mode.upper()}", msg, "[]", "{'transient': <true>}", "2500"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    except Exception:
+        pass
+print(new_mode)

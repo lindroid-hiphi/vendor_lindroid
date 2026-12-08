@@ -2,7 +2,7 @@
 unset WAYLAND_DISPLAY QT_QPA_PLATFORM HYBRIS_PATCH_TLS
 rm -f "$XDG_RUNTIME_DIR/wayland-0" "$XDG_RUNTIME_DIR/wayland-0.lock"
 
-/usr/bin/kwin_wayland --socket wayland-0 --no-global-shortcuts --no-lockscreen --inputmethod /usr/local/bin/maliit-keyboard-wayland --locale1 &
+/usr/bin/kwin_wayland --socket wayland-0 --no-lockscreen --inputmethod /usr/local/bin/maliit-keyboard-wayland --locale1 &
 KWIN_PID=$!
 
 for i in $(seq 1 50); do

@@ -73,6 +73,11 @@ class LauncherActivity : Activity() {
 				val runningContainer = ContainerManager.isAtLeastOneRunning()
 				withContext(Dispatchers.Main) {
 					setContentView(R.layout.launcher)
+					val telSwitch = requireViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.telephony_mode_switch)
+					telSwitch.isChecked = !TelephonySocketServer.isSuppressDialer(this@LauncherActivity)
+					telSwitch.setOnCheckedChangeListener { _, isChecked ->
+					    TelephonySocketServer.setSuppressDialer(this@LauncherActivity, !isChecked)
+					}
 					ViewCompat.setOnApplyWindowInsetsListener(requireViewById<RecyclerView>(R.id.recycler)) { v, windowInsets ->
 						val insets = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
 						v.updateLayoutParams<MarginLayoutParams> {

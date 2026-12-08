@@ -32,8 +32,29 @@ public class PowerDialogActivity extends AppCompatActivity {
             return;
         }
 
+        android.widget.LinearLayout header = new android.widget.LinearLayout(this);
+        header.setOrientation(android.widget.LinearLayout.VERTICAL);
+        int padH = (int) (24 * getResources().getDisplayMetrics().density);
+        int padT = (int) (18 * getResources().getDisplayMetrics().density);
+        int padB = (int) (4 * getResources().getDisplayMetrics().density);
+        header.setPadding(padH, padT, padH, padB);
+
+        com.google.android.material.materialswitch.MaterialSwitch sw =
+                new com.google.android.material.materialswitch.MaterialSwitch(this);
+        sw.setText("Allow Android Phone & Messages");
+        sw.setChecked(!TelephonySocketServer.isSuppressDialer(this));
+        sw.setOnCheckedChangeListener((btn, isChecked) ->
+                TelephonySocketServer.setSuppressDialer(PowerDialogActivity.this, !isChecked));
+        header.addView(sw);
+
+        android.widget.TextView titleView = new android.widget.TextView(this);
+        titleView.setText(R.string.stop_title);
+        titleView.setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_HeadlineSmall);
+        titleView.setPadding(0, (int) (12 * getResources().getDisplayMetrics().density), 0, 0);
+        header.addView(titleView);
+
         new MaterialAlertDialogBuilder(this)
-                .setTitle(R.string.stop_title)
+                .setCustomTitle(header)
                 .setMessage(R.string.stop_message)
                 .setCancelable(false)
                 .setPositiveButton(R.string.yes, (d, w) -> performShutdown())

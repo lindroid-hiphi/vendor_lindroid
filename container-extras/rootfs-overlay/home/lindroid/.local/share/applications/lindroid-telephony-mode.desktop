@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Toggle Telephony (KDE / Android)
+Comment=Switch telephony handler between KDE and Android
+Exec=/usr/local/bin/lindroid-telephony-mode toggle
+Icon=lindroid-tel-toggle
+Terminal=false
+Categories=Settings;Telephony;Utility;

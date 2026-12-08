@@ -109,6 +109,7 @@ def daemon():
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
                 s.connect(SOCK)
+                subprocess.run(["/usr/local/bin/lindroid-telephony-mode", open(os.path.expanduser("~/.config/lindroid/telephony-mode")).read().strip() if os.path.exists(os.path.expanduser("~/.config/lindroid/telephony-mode")) else "kde"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                 for line in s.makefile("r"):
                     ev = json.loads(line.strip())
                     kind = ev.get("event")
@@ -129,6 +130,9 @@ def daemon():
                         subprocess.run(["notify-send", "-a", "Messages", who, ev.get("body", "")], check=False)
                     elif kind == "MMS_RECEIVED":
                         subprocess.run(["notify-send", "-a", "Messages (MMS)", "New MMS", ev.get("text", "Media attachment received")], check=False)
+                    elif kind == "SUPPRESS_DIALER":
+                        en = str(ev.get("enabled", "1")) not in ("0", "false", "False")
+                        subprocess.run(["/usr/local/bin/lindroid-telephony-mode", "kde" if en else "android"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         except Exception:
             time.sleep(2)
 

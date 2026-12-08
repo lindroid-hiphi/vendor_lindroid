@@ -29,7 +29,28 @@ public class TelephonySocketServer {
     private final List<LocalSocket> clients = new CopyOnWriteArrayList<>();
     private LocalServerSocket serverSocket;
     private volatile boolean running = false;
-    private volatile boolean suppressDialer = true;
+    private static volatile TelephonySocketServer instance;
+    private static volatile boolean suppressDialer = true;
+
+    public static boolean isSuppressDialer(Context c) {
+        if (c != null) {
+            suppressDialer = c.getApplicationContext().getSharedPreferences("lindroid_prefs", Context.MODE_PRIVATE)
+                    .getBoolean("suppress_dialer", suppressDialer);
+        }
+        return suppressDialer;
+    }
+
+    public static void setSuppressDialer(Context c, boolean enabled) {
+        suppressDialer = enabled;
+        if (c != null) {
+            c.getApplicationContext().getSharedPreferences("lindroid_prefs", Context.MODE_PRIVATE)
+                    .edit().putBoolean("suppress_dialer", enabled).apply();
+        }
+        TelephonySocketServer inst = instance;
+        if (inst != null) {
+            inst.broadcastEvent("SUPPRESS_DIALER", Arrays.asList("enabled", enabled ? "1" : "0"));
+        }
+    }
     private volatile int savedRingerMode = -1;
     private volatile String lastCallState = "IDLE";
     private volatile String lastCallNumber = "";
@@ -67,6 +88,8 @@ public class TelephonySocketServer {
 
     public TelephonySocketServer(Context context) {
         this.ctx = context.getApplicationContext();
+        instance = this;
+        isSuppressDialer(this.ctx);
         this.telecom = (TelecomManager) ctx.getSystemService(Context.TELECOM_SERVICE);
         this.telephony = (TelephonyManager) ctx.getSystemService(Context.TELEPHONY_SERVICE);
         this.audio = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
@@ -113,16 +136,21 @@ public class TelephonySocketServer {
     }
 
     private void handleDialerSuppression(int state) {
-        if (state == TelephonyManager.CALL_STATE_RINGING && suppressDialer && DisplayActivity.isForeground) {
-            if (audio != null && savedRingerMode < 0) {
+        if ((state == TelephonyManager.CALL_STATE_RINGING || state == TelephonyManager.CALL_STATE_OFFHOOK)
+                && suppressDialer && DisplayActivity.isForeground) {
+            if (state == TelephonyManager.CALL_STATE_RINGING && audio != null && savedRingerMode < 0) {
                 savedRingerMode = audio.getRingerMode();
                 try { audio.setRingerMode(AudioManager.RINGER_MODE_SILENT); } catch (Exception ignored) {}
             }
-            new Handler(Looper.getMainLooper()).postDelayed(() -> {
-                Intent i = new Intent(ctx, DisplayActivity.class);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                try { ctx.startActivity(i); } catch (Exception ignored) {}
-            }, 350);
+            Handler h = new Handler(Looper.getMainLooper());
+            for (long delay : new long[]{250L, 650L}) {
+                h.postDelayed(() -> {
+                    if (!suppressDialer) return;
+                    Intent i = new Intent(ctx, DisplayActivity.class);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                    try { ctx.startActivity(i); } catch (Exception ignored) {}
+                }, delay);
+            }
         } else if (state == TelephonyManager.CALL_STATE_IDLE && savedRingerMode >= 0 && audio != null) {
             try { audio.setRingerMode(savedRingerMode); } catch (Exception ignored) {}
             savedRingerMode = -1;
@@ -222,8 +250,9 @@ public class TelephonySocketServer {
                         .put("mmsPort", queryActiveMmsApn()[2])
                         .put("suppressDialer", suppressDialer).toString();
             } else if (cmd.regionMatches(true, 0, "SUPPRESS_DIALER ", 0, 16)) {
-                suppressDialer = !"0".equals(cmd.substring(16).trim());
-                return new JSONObject().put("event", "SUPPRESS_DIALER").put("enabled", suppressDialer).toString();
+                boolean en = !"0".equals(cmd.substring(16).trim());
+                setSuppressDialer(ctx, en);
+                return new JSONObject().put("event", "SUPPRESS_DIALER").put("enabled", en).toString();
             } else if (cmd.regionMatches(true, 0, "DIAL ", 0, 5) && telecom != null) {
                 telecom.placeCall(Uri.fromParts("tel", cmd.substring(5).trim(), null), new Bundle());
                 if (suppressDialer && DisplayActivity.isForeground) {

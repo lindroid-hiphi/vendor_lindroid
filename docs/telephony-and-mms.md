@@ -15,3 +15,5 @@ Bridges Android `TelecomManager`, `TelephonyManager`, `SmsManager`, and `WAP_PUS
   - Runs local HTTP server (`0.0.0.0:80` and `0.0.0.0:19876`) with `spacebarrc` configured (`mmsc=http://127.0.0`, `mmsProxy=127.0.0.1`, `mmsPort=19876`, `autoDownload=true`).
 
 - **`lindroid-kde-telephony.service` (user unit):** Runs KDE `modem-daemon` and `kde-telephony-daemon` on the Plasma session bus alongside `lindroid-telephony` and `lindroid-phone-ui`.
+
+- **KDE vs. Android Dialer & Modem-Shim Toggle (`lindroid-telephony-mode`):** Switches `SUPPRESS_DIALER` (`1`/`0`) and starts/stops `lindroid-modem-bridge.service`, updating the KDE desktop title/icon (`Telephony: KDE` vs `Telephony: Android`) alongside a static panel/menu toggle icon (`lindroid-tel-toggle`), and accessible from `LauncherActivity`, `PowerDialogActivity`, and KDE.

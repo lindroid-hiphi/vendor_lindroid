@@ -497,6 +497,7 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
                 if (target != null) ContainerManager.startFetchingLogs(target);
                 appendConsoleLine("Stopping container " + (target != null ? target : "") + "...");
                 stopContainerWithHardKill(target);
+                nativeDisplayDestroyed(mDisplayID);
                 if (target != null) ContainerManager.stopFetchingLogs(target);
                 appendConsoleLine("Container stopped.");
                 try { Thread.sleep(200); } catch (InterruptedException ignored) {}
@@ -701,10 +702,13 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         if (mSurfaceView != null) mSurfaceView.getHolder().removeCallback(this);
         if (activeInstance == this) activeInstance = null;
         if (isFinishing()) {
-            nativeDisplayDestroyed(mDisplayID);
+            boolean keepDisplayAlive = (mDisplayID == 0 && !mPowerTransitionInProgress && mContainerName != null
+                    && ContainerManager.isRunning(mContainerName) && HardwareService.getInstance() != null);
+            if (!keepDisplayAlive) {
+                nativeDisplayDestroyed(mDisplayID);
+            }
             nativeStopInputDevice(mDisplayID);
-            if (mDisplayID == 0 && !mPowerTransitionInProgress && mContainerName != null
-                    && ContainerManager.isRunning(mContainerName) && HardwareService.getInstance() != null) {
+            if (keepDisplayAlive) {
                 HardwareService.getInstance().relaunchDisplayWithPowerDialog(mDisplayID, mContainerName);
             }
             if (ContainerManager.isAtLeastOneRunning() == null && HardwareService.getInstance() != null)
