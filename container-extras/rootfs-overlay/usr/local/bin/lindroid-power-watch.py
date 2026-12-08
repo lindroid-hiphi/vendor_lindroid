@@ -39,7 +39,7 @@ def on_msg(conn, msg):
     iface = msg.get_interface() or ""
     path = msg.get_path() or ""
     member = msg.get_member() or ""
-    if mtype == 1 and any(k in (iface + path + member).lower() for k in ("reboot", "poweroff", "halt", "suspend", "sleep", "lock", "unit", "login1")):
+    if mtype == 1 and iface in ("org.freedesktop.login1.Manager", "org.freedesktop.systemd1.Manager"):
         args = []
         try:
             args = [str(a) for a in msg.get_args_list()[:3]]

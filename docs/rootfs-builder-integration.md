@@ -31,6 +31,7 @@ Complete blueprint of container packages, installed scripts, systemd units, D-Bu
   - Enable via `systemctl enable ...` (plus `systemctl mask ModemManager.service` so `lindroid-modem-bridge.service` owns `org.freedesktop.ModemManager1`).
 - **User units (`/etc/systemd/user/`):** `lindroid-calendar-sync.service` + `.timer`, `lindroid-contacts-sync.service` + `.timer`, `lindroid-display-watch.service`, `lindroid-mpris.service`, `lindroid-notifications.service`, `lindroid-session-power.service`, `lindroid-share-watch.service`, `lindroid-telephony.service`, `lindroid-volume.service`, `lindroid-wake-pa.service`
   - Enable via `systemctl --global enable ...`.
+- Keep stock `/usr/bin/plasma-shutdown` ELF binary (do **not** wrap it, as Logout invokes `plasma-shutdown` without reboot arguments; Restart/Shut Down are intercepted via `lindroid-session-power` and `lindroid-power-watch.py`). Ensure all `.service`/`.timer`/`.path` unit files are `0644`.
 
 ### Default User Config (`/home/lindroid/.config/`)
 - `kdeglobals` (`[General]` 14–18 pt fonts, `[WM]` `activeFont`/`inactiveFont` 32 pt), `breezerc` (`ButtonSize=ButtonTiny`), `kwinrc` (`[org.kde.kdecoration3]` `library=org.kde.breeze`, `theme=Breeze`), `kcmfonts`, `kcminputrc`, `plasmashellrc`, `plasma-org.kde.plasma.desktop-appletsrc`, `kwinoutputconfig.json`, `environment.d/90-hidpi-fonts.conf`, `spacebarrc` (`mmsc=http://127.0.0`, `mmsProxy=127.0.0.1`, `mmsPort=19876`, `autoDownload=true`).

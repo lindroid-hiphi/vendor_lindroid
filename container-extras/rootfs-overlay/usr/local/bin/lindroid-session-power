@@ -15,6 +15,7 @@ def trace(msg: str) -> None:
         pass
 
 def notify_android(action: str) -> None:
+    print(f"notify_android({action})", flush=True)
     trace(f"notify_android({action})")
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
@@ -51,11 +52,7 @@ def on_msg(conn, msg):
             notify_android("reboot")
         elif member == "logoutAndShutdown":
             notify_android("poweroff")
-        elif member == "logout" and len(args) >= 2:
-            if args[1] == "1":
-                notify_android("reboot")
-            elif args[1] == "2":
-                notify_android("poweroff")
+
     return dbus.lowlevel.HANDLER_RESULT_HANDLED
 
 mon_bus.add_message_filter(on_msg)
