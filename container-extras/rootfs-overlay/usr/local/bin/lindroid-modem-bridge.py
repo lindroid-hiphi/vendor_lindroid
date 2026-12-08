@@ -478,6 +478,21 @@ class LindroidModem(dbus.service.Object):
         send_cmd("HANGUP")
         for co in list(self.calls.values()): co.set_state(7)
 
+    @dbus.service.method(IFACE_VOICE, out_signature="b")
+    def CallWaitingQuery(self): return dbus.Boolean(True)
+
+    @dbus.service.method(IFACE_VOICE, in_signature="b")
+    def CallWaitingSetup(self, enable): pass
+
+    @dbus.service.method(IFACE_VOICE)
+    def HoldAndAccept(self): send_cmd("ANSWER")
+
+    @dbus.service.method(IFACE_VOICE)
+    def HangupAndAccept(self): send_cmd("ANSWER")
+
+    @dbus.service.method(IFACE_VOICE)
+    def Transfer(self): pass
+
     @dbus.service.method(IFACE_VOICE, out_signature="ao")
     def ListCalls(self): return dbus.Array(list(self.calls.keys()), signature="o")
 
@@ -622,9 +637,7 @@ class ObjectManager(dbus.service.Object):
     @dbus.service.method(IFACE_OM, out_signature="a{oa{sa{sv}}}")
     def GetManagedObjects(self):
         GLib.timeout_add(400, reannounce_bearer)
-        objs = {dbus.ObjectPath(MODEM_PATH): self.modem.all_interfaces(), dbus.ObjectPath(SIM_PATH): self.sim.all_interfaces(), dbus.ObjectPath(BEARER_PATH): self.bearer.all_interfaces()}
-        for sp, sobj in self.modem.sms_list.items():
-            objs[dbus.ObjectPath(sp)] = sobj.all_interfaces()
+        objs = {dbus.ObjectPath(MODEM_PATH): self.modem.all_interfaces()}
         return dbus.Dictionary(objs, signature="oa{sa{sv}}")
 
     @dbus.service.signal(IFACE_OM, signature="oa{sa{sv}}")
@@ -644,8 +657,6 @@ om.InterfacesAdded(dbus.ObjectPath(BEARER_PATH), om.bearer.all_interfaces())
 
 def reannounce_bearer():
     try:
-        om.InterfacesRemoved(dbus.ObjectPath(BEARER_PATH), dbus.Array([IFACE_BEARER], signature="s"))
-        om.InterfacesAdded(dbus.ObjectPath(BEARER_PATH), om.bearer.all_interfaces())
         om.bearer.PropertiesChanged(IFACE_BEARER, {"Connected": dbus.Boolean(True), "Interface": dbus.String("lo")}, dbus.Array([], signature="s"))
         om.modem.PropertiesChanged(IFACE_MODEM, {"State": dbus.Int32(11)}, dbus.Array([], signature="s"))
         om.modem.StateChanged(dbus.Int32(10), dbus.Int32(11), dbus.UInt32(0))

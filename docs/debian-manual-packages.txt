@@ -269,3 +269,7 @@ xwayland
 zlib1g
 zlib1g-dev
 zstd
+gnome-calls
+evolution-data-server
+gir1.2-ebook-1.2
+gir1.2-ebookcontacts-1.2

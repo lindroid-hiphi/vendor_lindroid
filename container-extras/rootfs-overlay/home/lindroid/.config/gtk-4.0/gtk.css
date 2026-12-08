@@ -1,0 +1,21 @@
+/* Scaled to KDE kcmfonts forceFontDPI=160 (1.67x); font-size handled by gtk-xft-dpi */
+headerbar, .titlebar, adw-header-bar {
+    min-height: 60px;
+    padding-left: 13px;
+    padding-right: 13px;
+}
+headerbar windowcontrols button, .titlebar windowcontrols button, windowcontrols > button {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 6px;
+}
+headerbar image, windowcontrols image, button image {
+    -gtk-icon-size: 27px;
+}
+entry, text {
+    min-height: 47px;
+}
+button.suggested-action, button.destructive-action, button.circular {
+    min-width: 60px;
+    min-height: 60px;
+}

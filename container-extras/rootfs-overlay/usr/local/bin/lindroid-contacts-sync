@@ -55,6 +55,40 @@ def to_vcard(c: dict) -> str:
     lines.append("END:VCARD")
     return "\r\n".join(lines) + "\r\n"
 
+
+def sync_eds(vcards):
+    try:
+        import gi
+        gi.require_version("EBook", "1.2")
+        gi.require_version("EBookContacts", "1.2")
+        from gi.repository import EBook, EBookContacts, EDataServer
+        reg = EDataServer.SourceRegistry.new_sync(None)
+        src = reg.ref_default_address_book()
+        client = EBook.BookClient.connect_sync(src, 5, None)
+        ok, existing = client.get_contacts_sync('(contains "x-evolution-any-field" "")', None)
+        by_uid = {c.get(EBookContacts.ContactField.UID): c for c in (existing or []) if c.get(EBookContacts.ContactField.UID)}
+        seen = set()
+        for vcf in vcards:
+            c = EBookContacts.Contact.new_from_vcard(vcf)
+            uid = c.get(EBookContacts.ContactField.UID)
+            if not uid:
+                continue
+            seen.add(uid)
+            if uid in seen:
+                continue
+            if uid in by_uid:
+                client.modify_contact_sync(c, EBookContacts.BookOperationFlags.NONE, None)
+            else:
+                try:
+                    client.add_contact_sync(c, EBookContacts.BookOperationFlags.NONE, None)
+                except Exception:
+                    client.modify_contact_sync(c, EBookContacts.BookOperationFlags.NONE, None)
+        for uid in set(by_uid) - seen:
+            if uid.startswith("lindroid-"):
+                client.remove_contact_by_uid_sync(uid, EBookContacts.BookOperationFlags.NONE, None)
+    except Exception as e:
+        print("EDS sync skipped:", e)
+
 def main():
     out_dir = target_contacts_dir()
     os.makedirs(out_dir, exist_ok=True)
@@ -111,6 +145,7 @@ def main():
     for existing in os.listdir(kpeople_dir):
         if existing.startswith("lindroid-") and existing.endswith(".vcf") and existing not in wanted:
             os.remove(os.path.join(kpeople_dir, existing))
+    sync_eds([open(os.path.join(out_dir, fn), encoding="utf-8").read() for fn in sorted(wanted)])
     with open(state_file, "w", encoding="utf-8") as f:
         json.dump(new_hashes, f)
     print(f"Two-way contacts sync: pushed={pushed}, pulled={len(items)} -> {out_dir}")
