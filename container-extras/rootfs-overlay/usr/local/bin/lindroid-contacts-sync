@@ -99,6 +99,18 @@ def main():
     for existing in os.listdir(out_dir):
         if existing.startswith("lindroid-") and existing.endswith(".vcf") and existing not in wanted:
             os.remove(os.path.join(out_dir, existing))
+    kpeople_dir = os.path.join(os.path.dirname(out_dir), "kpeoplevcard")
+    os.makedirs(kpeople_dir, exist_ok=True)
+    for fn in sorted(wanted):
+        src = os.path.join(out_dir, fn)
+        dst = os.path.join(kpeople_dir, fn)
+        data = open(src, "r", encoding="utf-8").read()
+        if not os.path.exists(dst) or open(dst, "r", encoding="utf-8").read() != data:
+            with open(dst, "w", encoding="utf-8") as f:
+                f.write(data)
+    for existing in os.listdir(kpeople_dir):
+        if existing.startswith("lindroid-") and existing.endswith(".vcf") and existing not in wanted:
+            os.remove(os.path.join(kpeople_dir, existing))
     with open(state_file, "w", encoding="utf-8") as f:
         json.dump(new_hashes, f)
     print(f"Two-way contacts sync: pushed={pushed}, pulled={len(items)} -> {out_dir}")

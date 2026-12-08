@@ -5,7 +5,7 @@
 - **Container (`lindroid-notifications`, `lindroid-notifications.service`):** Publishes notifications to `org.freedesktop.Notifications` with inline reply (`NotificationReplied`), click-to-open (`ActionInvoked`), and two-way dismissal (`NotificationClosed`).
 
 ## 2. Two-Way Contacts (`telephony_socket` -> `GET_CONTACTS` / `UPSERT_CONTACT`)
-- **Container (`lindroid-contacts-sync`, `lindroid-contacts-sync.service` + `.timer`):** Syncs Android `ContactsContract` with `~/.local/share/contacts/*.vcf` for KAddressBook / Akonadi.
+- **Container (`lindroid-contacts-sync`, `lindroid-contacts-sync.service` + `.timer`):** Syncs Android `ContactsContract` with `~/.local/share/contacts`, `.local/share/kpeoplevcard/*.vcf` and `~/.local/share/kpeoplevcard/*.vcf` (`KPeopleVCard.so`) for KAddressBook / Akonadi.
 
 ## 3. Two-Way Calendar (`telephony_socket` -> `GET_CALENDAR` / `UPSERT_EVENT`)
 - **Container (`lindroid-calendar-sync`, `lindroid-calendar-sync.service` + `.timer`):** Syncs Android `CalendarContract` with `~/.local/share/korganizer/lindroid.ics` for KOrganizer and Plasma Digital Clock PIM events.
