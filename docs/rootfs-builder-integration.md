@@ -4,7 +4,7 @@ Complete blueprint of container packages, installed scripts, systemd units, D-Bu
 
 ## 1. Debian (`arm64`) Packages for `lindroid-rootfs`
 
-- **Core Python & D-Bus:** `python3`, `python3-dbus`, `python3-gi`, `gir1.2-glib-2.0`, `dbus`, `systemd`
+- **Core Python, Apt & D-Bus:** `debian-archive-keyring`, `python3`, `python3-dbus`, `python3-gi`, `gir1.2-glib-2.0`, `dbus`, `systemd`
 - **Desktop & Display:** `plasma-desktop`, `kwin-wayland`, `sddm`, `kscreen`, `kde-cli-tools`, `qdbus-qt6`, `xwayland`, `x11-xserver-utils`, `libgl4es` (or Turnip/Zink Mesa `>= 25.0`)
 - **Audio & Media:** `pipewire`, `pipewire-pulse`, `wireplumber`, `pulseaudio-utils`
 - **Telephony & Messaging:** `spacebar` (`>= 6.3` / `6.13`), `kpeople-vcard`
@@ -46,3 +46,8 @@ Complete blueprint of container packages, installed scripts, systemd units, D-Bu
 - **System drop-ins:** `/etc/systemd/system/pcscd.service.d/lindroid.conf` (`root`, `PrivateUsers=false`, `--disable-polkit`).
 - **User drop-ins:** `/etc/systemd/user/pipewire.service.d/{lindroid.conf,fast-stop.conf}` (`/lindroid/audio_socket` wait + `2s` stop timeout), `/etc/systemd/user/plasma-kwin_wayland.service.d/lindroid.conf` (`O2ES`/hybris DRM flags + SDDM `kwin_wayland` handoff wait).
 - **Additional user units & desktop entries:** `lindroid-kde-telephony.service`, `lindroid-contacts-sync.path`, `lindroid-calendar-sync.path`, `/usr/local/bin/gl4es`, `/usr/local/share/applications/supertuxkart.desktop`, and `/usr/local/src/lindroid-bridges/kamoso_devpath_shim.c`.
+
+## 5. Apt Sources, Runtime Tuning & `/home/lindroid` Skeleton
+- **Apt Repositories (`/etc/apt/`):** Preserve upstream `lindroid-production.list` untouched (required as-shipped to avoid apt GPG errors because the Lindroid signing key is unavailable) and add `/etc/apt/sources.list.d/debian.sources` (`trixie`, `trixie-updates`, `trixie-security` signed by `/usr/share/keyrings/debian-archive-keyring.gpg`).
+- **System Tuning & Subsystems:** `/etc/pipewire/pipewire.conf.d/99-lindroid-quantum.conf`, `/etc/pipewire/pipewire-pulse.conf.d/99-lindroid-volume.conf`, `/etc/systemd/system/sys-fs-bpf.mount`, `/etc/sysctl.d/30-lxc-inotify.conf`, `/etc/tmpfiles.d/lindroid-vt.conf`, `/etc/polkit-1/rules.d/50-pcscd-lindroid.rules`, `/etc/reader.conf` + `/etc/reader.conf.d/lindroid-nfc.conf`, `/etc/xdg/kwinrc`, and `/etc/lindroid/{call-screener.conf,call-blacklist.txt}`.
+- **User Skeleton (`/home/lindroid/`):** Pre-create standard XDG directories (`Desktop`, `Documents`, `Downloads`, `Music`, `Pictures`, `Videos`, `.local/share/contacts`, `.local/share/korganizer`, `.local/share/spacebar`, `.config/environment.d`) and deploy the minimal skeleton configs (`spacebarrc` MMS loopback settings, `defaultcalendarrc`, KDE/Breeze/KWin defaults, `Desktop/lindroid-phone.desktop`) from `container-extras/rootfs-overlay/home/lindroid/`.

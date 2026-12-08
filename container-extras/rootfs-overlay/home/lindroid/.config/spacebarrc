@@ -1,0 +1,21 @@
+[General]
+autoDownload=true
+mmsPort=19876
+mmsProxy=127.0.0.1
+mmsc=http://127.0.0
+
+[MMS]
+autoDownload=true
+mmsPort=19876
+mmsProxy=127.0.0.1
+mmsc=http://127.0.0
+
+[MMS Settings]
+autoDownload=true
+mmsPort=19876
+mmsProxy=127.0.0.1
+mmsc=http://127.0.0
+
+[MMSSettings]
+autoDownload=true
+mmsPort=19876
