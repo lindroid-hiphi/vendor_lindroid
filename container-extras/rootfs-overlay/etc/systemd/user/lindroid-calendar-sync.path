@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch KDE Lindroid Calendar Directory for Immediate Sync to Android
+
+[Path]
+PathChanged=%h/.local/share/korganizer
+Unit=lindroid-calendar-sync.service
+
+[Install]
+WantedBy=paths.target

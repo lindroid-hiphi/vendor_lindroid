@@ -1,0 +1,11 @@
+[Unit]
+Description=Lindroid settings bridge
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/local/bin/lindroid-settings
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

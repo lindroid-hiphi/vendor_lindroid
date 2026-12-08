@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+import base64, os, socket, subprocess, threading, time
+
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+os.environ.setdefault("WAYLAND_DISPLAY", "wayland-0")
+os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+
+SOCK = "/lindroid/clipboard_socket"
+last_txt = get_wl()
+
+def get_wl():
+    try:
+        return subprocess.check_output(["wl-paste", "--no-newline"], stderr=subprocess.DEVNULL).decode("utf-8", "ignore")
+    except Exception:
+        return ""
+
+def set_wl(txt):
+    global last_txt
+    last_txt = txt
+    subprocess.run(
+        ["qdbus6", "org.kde.klipper", "/klipper", "setClipboardContents", txt],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False
+    )
+    subprocess.Popen(
+        ["wl-copy", "--type", "text/plain;charset=utf-8"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ).communicate(txt.encode("utf-8"), timeout=1)
+
+while True:
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.connect(SOCK)
+        stop = threading.Event()
+        def watch_wl():
+            global last_txt
+            while not stop.is_set():
+                time.sleep(0.6)
+                cur = get_wl()
+                if cur and cur != last_txt:
+                    last_txt = cur
+                    b64 = base64.b64encode(cur.encode("utf-8")).decode("ascii")
+                    try:
+                        s.sendall(f"SET {b64}\n".encode("ascii"))
+                    except Exception:
+                        break
+        threading.Thread(target=watch_wl, daemon=True).start()
+        for line in s.makefile("r"):
+            if line.startswith("CLIP "):
+                txt = base64.b64decode(line[5:].strip()).decode("utf-8", "ignore")
+                if txt != last_txt:
+                    set_wl(txt)
+        stop.set()
+    except Exception:
+        time.sleep(2)

@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+import os, socket, struct, subprocess
+
+fd = int(os.environ.get("WAYLAND_SOCKET", "-1"))
+if fd < 0:
+    raise SystemExit(1)
+
+ws = socket.socket(fileno=fd)
+ws.setblocking(True)
+
+def send_wl(obj_id, opcode, payload=b""):
+    size = 8 + len(payload)
+    ws.sendall(struct.pack("<IHH", obj_id, opcode, size) + payload)
+
+def send_str(s):
+    b = s.encode("utf-8") + b"\x00"
+    pad = (4 - (len(b) % 4)) % 4
+    return struct.pack("<I", len(b)) + b + (b"\x00" * pad)
+
+# 1 = wl_display: get_registry(new_id=2), sync(new_id=3)
+send_wl(1, 1, struct.pack("<I", 2))
+send_wl(1, 0, struct.pack("<I", 3))
+
+im_mgr_id = 0
+seat_id = 0
+im_id = 0
+buf = b""
+
+while True:
+    chunk = ws.recv(4096)
+    if not chunk:
+        break
+    buf += chunk
+    while len(buf) >= 8:
+        obj_id, opcode, size = struct.unpack("<IHH", buf[:8])
+        if len(buf) < size:
+            break
+        body = buf[8:size]
+        buf = buf[size:]
+        if obj_id == 2 and opcode == 0:  # wl_registry.global(name, interface, version)
+            name, slen = struct.unpack("<II", body[:8])
+            iface = body[8:8+slen-1].decode("utf-8", "ignore")
+            ver, = struct.unpack("<I", body[8 + ((slen + 3) & ~3):12 + ((slen + 3) & ~3)])
+            if iface == "zwp_input_method_manager_v1" and not im_mgr_id:
+                im_mgr_id = 4
+                send_wl(2, 0, struct.pack("<I", name) + send_str(iface) + struct.pack("<II", min(ver, 1), im_mgr_id))
+            elif iface == "wl_seat" and not seat_id:
+                seat_id = 5
+                send_wl(2, 0, struct.pack("<I", name) + send_str(iface) + struct.pack("<II", min(ver, 7), seat_id))
+            if im_mgr_id and seat_id and not im_id:
+                im_id = 6
+                # zwp_input_method_manager_v1.get_input_method(seat=5, input_method=6)
+                send_wl(im_mgr_id, 0, struct.pack("<II", seat_id, im_id))
+        elif obj_id == im_id:
+            if opcode == 0:    # zwp_input_method_v1.activate
+                subprocess.Popen(["/usr/local/bin/lindroid-ime", "SHOW"])
+            elif opcode == 1:  # zwp_input_method_v1.deactivate
+                subprocess.Popen(["/usr/local/bin/lindroid-ime", "HIDE"])

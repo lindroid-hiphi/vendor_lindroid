@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+import os, socket, subprocess, sys, threading, time
+
+os.environ.setdefault("XDG_RUNTIME_DIR", "/run/user/1000")
+os.environ.setdefault("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus")
+SOCK = "/lindroid/ime_socket"
+last_state = False
+ignore_until = 0.0
+pending_timer = None
+lock = threading.Lock()
+
+def send_cmd(cmd):
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.connect(SOCK)
+            s.sendall((cmd.strip().upper() + "\n").encode())
+    except Exception:
+        pass
+
+if len(sys.argv) > 1:
+    send_cmd(sys.argv[1])
+    sys.exit(0)
+
+def qget(prop):
+    try:
+        return subprocess.check_output(
+            ["qdbus6", "org.kde.KWin", "/VirtualKeyboard", f"org.kde.kwin.VirtualKeyboard.{prop}"],
+            stderr=subprocess.DEVNULL, text=True
+        ).strip().lower() == "true"
+    except Exception:
+        return False
+
+def watch_android():
+    global last_state, ignore_until
+    while True:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+                s.connect(SOCK)
+                for line in s.makefile("r"):
+                    if line.strip() == "HIDDEN":
+                        with lock:
+                            ignore_until = time.monotonic() + 0.45
+                            last_state = False
+                        subprocess.run(["qdbus6", "org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard.active", "false"],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        except Exception:
+            time.sleep(2)
+
+threading.Thread(target=watch_android, daemon=True).start()
+
+def apply_settled_vk():
+    global last_state
+    with lock:
+        if time.monotonic() < ignore_until:
+            return
+        act = qget("active")
+        if act != last_state:
+            last_state = act
+            send_cmd("SHOW" if act else "HIDE")
+
+def schedule_sync():
+    global pending_timer
+    with lock:
+        if pending_timer is not None:
+            pending_timer.cancel()
+        pending_timer = threading.Timer(0.12, apply_settled_vk)
+        pending_timer.daemon = True
+        pending_timer.start()
+
+apply_settled_vk()
+proc = subprocess.Popen(
+    ["dbus-monitor", "--session", "path='/VirtualKeyboard',interface='org.kde.kwin.VirtualKeyboard'"],
+    stdout=subprocess.PIPE, text=True
+)
+for line in proc.stdout:
+    if "member=activeChanged" in line:
+        schedule_sync()

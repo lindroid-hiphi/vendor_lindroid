@@ -1,0 +1,10 @@
+[Unit]
+Description=Periodic Android Calendar Sync
+
+[Timer]
+OnBootSec=25s
+OnUnitActiveSec=15min
+Unit=lindroid-calendar-sync.service
+
+[Install]
+WantedBy=timers.target

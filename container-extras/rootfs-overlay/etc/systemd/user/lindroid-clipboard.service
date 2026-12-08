@@ -1,0 +1,11 @@
+[Unit]
+Description=Lindroid clipboard bridge
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/local/bin/lindroid-clipboard
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

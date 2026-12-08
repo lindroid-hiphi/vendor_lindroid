@@ -1,0 +1,15 @@
+[Unit]
+Description=Lindroid ModemManager1 D-Bus Bridge
+After=dbus.service
+Before=ModemManager.service
+
+[Service]
+Type=dbus
+BusName=org.freedesktop.ModemManager1
+ExecStart=/usr/local/bin/lindroid-modem-bridge.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+Alias=dbus-org.freedesktop.ModemManager1.service

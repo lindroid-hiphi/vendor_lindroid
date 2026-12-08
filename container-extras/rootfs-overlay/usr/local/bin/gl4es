@@ -1,0 +1,5 @@
+#!/bin/sh
+export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_libhybris.json
+export LD_LIBRARY_PATH="/usr/lib/aarch64-linux-gnu/gl4es${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export LIBGL_ES=2
+exec "$@"

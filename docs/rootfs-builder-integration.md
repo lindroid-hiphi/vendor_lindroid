@@ -36,3 +36,8 @@ Complete blueprint of container packages, installed scripts, systemd units, D-Bu
 ### Default User Config (`/home/lindroid/.config/`)
 - `kdeglobals` (`[General]` 14–18 pt fonts, `[WM]` `activeFont`/`inactiveFont` 32 pt), `breezerc` (`ButtonSize=ButtonTiny`), `kwinrc` (`[org.kde.kdecoration3]` `library=org.kde.breeze`, `theme=Breeze`), `kcmfonts`, `kcminputrc`, `plasmashellrc`, `plasma-org.kde.plasma.desktop-appletsrc`, `kwinoutputconfig.json`, `environment.d/90-hidpi-fonts.conf`, `spacebarrc` (`mmsc=http://127.0.0`, `mmsProxy=127.0.0.1`, `mmsPort=19876`, `autoDownload=true`).
 - Shared directories: `/lindroid/shared` (`chmod 1777`), `/lindroid/mms` (`chmod 1777`).
+
+## 3. Additional Rootfs Overrides & Package Manifest
+- **Manual Package List:** Full list of 271 manually installed Debian packages exported in [`debian-manual-packages.txt`](debian-manual-packages.txt).
+- **Akonadi Migration Stub:** Replace `/usr/bin/akonadi_migration_agent` (after `dpkg-divert` or backing up `.orig`) with `#!/bin/sh\nexit 0` (`0755`) to prevent first-login Akonadi migration hangs.
+- **Systemd Drop-ins & Profile Scripts:** Includes `/etc/systemd/system/pcscd.service.d/lindroid.conf`, `/etc/systemd/user/pipewire.service.d/{lindroid,fast-stop}.conf`, `/etc/systemd/user/plasma-kwin_wayland.service.d/lindroid.conf`, `/etc/profile.d/{kwin-lindroid-hacks,ld_preload_tls_padding,qt-hash-seed}.sh`, and `/usr/share/sddm/themes/lindroid-osk/`.

@@ -1,0 +1,7 @@
+[SddmGreeterTheme]
+Name=Lindroid OSK
+Description=SDDM Theme with QtVirtualKeyboard
+Version=1.0
+Theme-Id=lindroid-osk
+MainScript=Main.qml
+QtVersion=5
