@@ -135,7 +135,6 @@ public class HardwareService extends Service {
             nfcSocketServer = new NfcSocketServer(this);
             shareSocketServer = new ShareSocketServer(this);
             mediaSocketServer = new MediaSocketServer(this);
-            volumeSocketServer = new VolumeSocketServer(this);
             clipboardSocketServer = new ClipboardSocketServer(this);
             imeSocketServer = new ImeSocketServer();
             settingsSocketServer = new SettingsSocketServer(this);

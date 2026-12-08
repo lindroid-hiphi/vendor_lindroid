@@ -138,7 +138,9 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         backCallback = new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                // Back button intentionally disabled; swipe away from Recents to show power dialog
+                // Forward Android Back button / edge-swipe gesture as Linux KEY_BACK (158 -> XF86Back)
+                nativeKeyEvent(mDisplayID, 158, true);
+                nativeKeyEvent(mDisplayID, 158, false);
             }
         };
         getOnBackPressedDispatcher().addCallback(this, backCallback);
@@ -826,22 +828,40 @@ public class DisplayActivity extends AppCompatActivity implements SurfaceHolder.
         return true;
     }
 
-    private static boolean isVolumeKey(int keyCode) {
-        return keyCode == KeyEvent.KEYCODE_VOLUME_UP
-                || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN
-                || keyCode == KeyEvent.KEYCODE_VOLUME_MUTE;
+    private static int mapVolumeKeyCode(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_VOLUME_MUTE: return 113; // KEY_MUTE
+            case KeyEvent.KEYCODE_VOLUME_DOWN: return 114; // KEY_VOLUMEDOWN
+            case KeyEvent.KEYCODE_VOLUME_UP: return 115;   // KEY_VOLUMEUP
+            default: return -1;
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event != null) {
+            int volCode = mapVolumeKeyCode(event.getKeyCode());
+            if (volCode > 0) {
+                int act = event.getAction();
+                if (act == KeyEvent.ACTION_DOWN || act == KeyEvent.ACTION_UP) {
+                    nativeKeyEvent(mDisplayID, volCode, act == KeyEvent.ACTION_DOWN);
+                }
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_POWER || isVolumeKey(keyCode)) return super.onKeyDown(keyCode, event);
+        if (keyCode == KeyEvent.KEYCODE_POWER) return super.onKeyDown(keyCode, event);
         dispatchAndroidKeyEvent(event);
         return super.onKeyDown(keyCode, event);
     }
 
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_POWER || isVolumeKey(keyCode)) return super.onKeyUp(keyCode, event);
+        if (keyCode == KeyEvent.KEYCODE_POWER) return super.onKeyUp(keyCode, event);
         dispatchAndroidKeyEvent(event);
         return super.onKeyUp(keyCode, event);
     }
