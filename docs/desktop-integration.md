@@ -15,3 +15,7 @@
 ## 4. Android -> KDE Settings Sync (`settings_socket`)
 - **Android (`SettingsSocketServer`):** Pushes `DENSITY_DPI`, `FONT_SCALE`, `DARK_MODE`, and `TIME_24H` snapshots on connect and on `Settings` / `Configuration` changes.
 - **Debian (`/usr/local/bin/lindroid-settings`):** Applies `kwriteconfig6` `forceFontDPI`, `kscreen-doctor` output scale, and `plasma-apply-colorscheme` (`BreezeDark` / `BreezeLight`).
+
+## Hardware Volume Keys & Android Back Gesture Routing
+- **Decoupled Audio Volume (`lindroid-volkeys.py`, `lindroid-volkeys.service`):** Android volume sync (`lindroid-volume`) is removed so KDE PipeWire volume supports >100% boost without clamping. While `DisplayActivity` is foregrounded, `dispatchKeyEvent` captures `KEYCODE_VOLUME_UP` (`115`), `KEYCODE_VOLUME_DOWN` (`114`), and `KEYCODE_VOLUME_MUTE` (`113`), and `lindroid-volkeys.py` invokes `kmix` `increase_volume_small` / `decrease_volume_small` (1% steps with `350ms` hold delay and `75ms` repeat rate) or `mute`.
+- **Android Back Button / Edge-Swipe Gesture (`DisplayActivity`):** `OnBackPressedCallback` injects `KEY_BACK` (`158` -> `XF86Back`) into `Lindroid-Keyboard-0` so Android Back gestures navigate backward inside KDE apps.

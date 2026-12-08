@@ -14,3 +14,6 @@
 
 ## 4. DualShock 3 / Sixaxis USB Pairing (`sixaxis-pair`)
 - **Container (`sixpair_hidraw.c` -> `sixpair-hidraw`):** Pairs PS3 Sixaxis controllers over USB `hidraw` to the active Bluetooth adapter MAC for wireless gamepad use.
+
+### `pcscd` Container Drop-In (`/etc/systemd/system/pcscd.service.d/lindroid.conf`)
+- Overrides `pcscd.service` to run as `root` with `PrivateUsers=false`, `CapabilityBoundingSet=CAP_DAC_OVERRIDE`, and `--disable-polkit -c /etc/reader.conf` so `libifd-lindroid.so` can connect to `/lindroid/nfc_socket` inside the LXC user namespace without Polkit denials.

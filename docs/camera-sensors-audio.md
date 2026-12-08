@@ -12,3 +12,7 @@
 ## 3. Audio (`audio_socket`)
 - **Socket:** `/lindroid/audio_socket` (`AF_UNIX`, `SOCK_SEQPACKET`)
 - **Behavior:** `AudioSocketServer.java` bridges 48 kHz stereo PCM playback (`0x01` prefix -> `AudioTrack`) and 48 kHz mono mic capture (`0x02` prefix <- `AudioRecord`) to PipeWire/PulseAudio inside the container.
+
+## PipeWire Startup & Teardown Drop-Ins (`/etc/systemd/user/pipewire.service.d/`)
+- `lindroid.conf`: `ExecStartPre` waits up to 5s (`50 x 0.1s`) for `/lindroid/audio_socket` before starting PipeWire so `module-lindroid-audio` never races container startup.
+- `fast-stop.conf`: Sets `TimeoutStopSec=2s` so container shutdown and reboot complete promptly.

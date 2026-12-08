@@ -41,3 +41,8 @@ Complete blueprint of container packages, installed scripts, systemd units, D-Bu
 - **Manual Package List:** Full list of 271 manually installed Debian packages exported in [`debian-manual-packages.txt`](debian-manual-packages.txt).
 - **Akonadi Migration Stub:** Replace `/usr/bin/akonadi_migration_agent` (after `dpkg-divert` or backing up `.orig`) with `#!/bin/sh\nexit 0` (`0755`) to prevent first-login Akonadi migration hangs.
 - **Systemd Drop-ins & Profile Scripts:** Includes `/etc/systemd/system/pcscd.service.d/lindroid.conf`, `/etc/systemd/user/pipewire.service.d/{lindroid,fast-stop}.conf`, `/etc/systemd/user/plasma-kwin_wayland.service.d/lindroid.conf`, `/etc/profile.d/{kwin-lindroid-hacks,ld_preload_tls_padding,qt-hash-seed}.sh`, and `/usr/share/sddm/themes/lindroid-osk/`.
+
+## 4. Additional Systemd Drop-Ins, Shims & User Units
+- **System drop-ins:** `/etc/systemd/system/pcscd.service.d/lindroid.conf` (`root`, `PrivateUsers=false`, `--disable-polkit`).
+- **User drop-ins:** `/etc/systemd/user/pipewire.service.d/{lindroid.conf,fast-stop.conf}` (`/lindroid/audio_socket` wait + `2s` stop timeout), `/etc/systemd/user/plasma-kwin_wayland.service.d/lindroid.conf` (`O2ES`/hybris DRM flags + SDDM `kwin_wayland` handoff wait).
+- **Additional user units & desktop entries:** `lindroid-kde-telephony.service`, `lindroid-contacts-sync.path`, `lindroid-calendar-sync.path`, `/usr/local/bin/gl4es`, `/usr/local/share/applications/supertuxkart.desktop`, and `/usr/local/src/lindroid-bridges/kamoso_devpath_shim.c`.
